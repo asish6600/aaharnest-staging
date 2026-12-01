@@ -1012,10 +1012,10 @@ async def create_order(body: OrderIn, request: Request, response: Response, user
             for m in line["members"]:
                 await db.products.update_one({"slug": m["slug"]}, {"$inc": {"stock": -m["qty"] * line["qty"], "sales_count": m["qty"] * line["qty"]}})
             continue
-        inc = {"stock": -line["qty"], "sales_count": line["qty"]}
+        await db.products.update_one({"slug": line["slug"]}, {"$inc": {"stock": -line["qty"], "sales_count": line["qty"]}})
         if line.get("is_deal"):
-            inc["deal_stock"] = -line["qty"]
-        await db.products.update_one({"slug": line["slug"]}, {"$inc": inc})
+            # deal_stock is null when a deal has no quantity cap — only decrement a real number
+            await db.products.update_one({"slug": line["slug"], "deal_stock": {"$type": "number"}}, {"$inc": {"deal_stock": -line["qty"]}})
 
     # record donation separately
     if priced["donation_amount"] > 0:
@@ -1030,7 +1030,7 @@ async def create_order(body: OrderIn, request: Request, response: Response, user
 
     # save address
     if body.save_address:
-        await db.addresses.insert_one({"id": str(uuid.uuid4()), "user_id": user["id"], **body.address.model_dump(), "created_at": now_iso()})
+        await _remember_address(user["id"], body.address)
 
     order.pop("_id", None)
     if online:  # coins pending + invoice follow once the payment is verified (payments.mark_paid)
@@ -1234,9 +1234,32 @@ async def set_preferences(body: PreferencesIn, request: Request, user=Depends(ge
     return {"preferences": pref}
 
 
+def _addr_key(a: dict) -> tuple:
+    norm = lambda v: re.sub(r"[\s,.]+", " ", str(v or "")).strip().lower()  # noqa: E731
+    return tuple(norm(a.get(k)) for k in ("full_name", "mobile", "address", "apartment", "pincode"))
+
+
+async def _remember_address(user_id: str, address) -> None:
+    """Save the order's delivery address for next time — reusing an identical saved
+    address (and marking it last used) instead of creating duplicates."""
+    data = address.model_dump()
+    data.pop("is_default", None)
+    key = _addr_key(data)
+    existing = await db.addresses.find({"user_id": user_id}, {"_id": 0}).to_list(50)
+    match = next((a for a in existing if _addr_key(a) == key), None)
+    if match:
+        await db.addresses.update_one({"id": match["id"], "user_id": user_id}, {"$set": {**data, "last_used_at": now_iso()}})
+    else:
+        await db.addresses.insert_one({"id": str(uuid.uuid4()), "user_id": user_id, **data, "is_default": not existing,
+                                       "created_at": now_iso(), "last_used_at": now_iso()})
+
+
 @router.get("/me/addresses")
 async def list_addresses(user=Depends(get_current_user)):
     a = await db.addresses.find({"user_id": user["id"]}, {"_id": 0}).to_list(50)
+    # default first, then most recently used / created
+    a = [x for x in a if x.get("is_default")] + sorted([x for x in a if not x.get("is_default")],
+                                                       key=lambda x: x.get("last_used_at") or x.get("created_at") or "", reverse=True)
     return {"addresses": a}
 
 

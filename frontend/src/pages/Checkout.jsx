@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { track, itemOf } from "@/lib/analytics";
 import { toast } from "sonner";
-import { Truck, HeartHandshake, Wallet, Loader2, CreditCard } from "lucide-react";
+import { Truck, HeartHandshake, Wallet, Loader2, CreditCard, Plus, Pencil, MapPin, Check } from "lucide-react";
 import { payWithRazorpay } from "@/lib/razorpay";
 import { FreeShippingBar } from "@/components/MobileBottomNav";
 import api, { inr, apiError } from "@/lib/api";
 import { useCart } from "@/context/CartContext";
 import { Container, Section, SectionHeading, useSEO } from "@/components/common";
-import { useLangNavigate } from "@/components/LangLink";
+import { useLangNavigate, LangLink } from "@/components/LangLink";
 
 const STATES = ["Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh","Goa","Gujarat","Haryana","Himachal Pradesh","Jharkhand","Karnataka","Kerala","Madhya Pradesh","Maharashtra","Manipur","Meghalaya","Mizoram","Nagaland","Odisha","Punjab","Rajasthan","Sikkim","Tamil Nadu","Telangana","Tripura","Uttar Pradesh","Uttarakhand","West Bengal","Andaman & Nicobar Islands","Chandigarh","Dadra & Nagar Haveli and Daman & Diu","Delhi","Jammu & Kashmir","Ladakh","Lakshadweep","Puducherry"];
 
@@ -25,15 +25,41 @@ export default function Checkout() {
   useSEO({ title: "Confirm Details · AaharNest" });
 
   useEffect(() => { refresh(); }, [refresh]);
-  // Returning customers: start from the default (or latest) saved address — still fully editable.
-  useEffect(() => {
-    api.get("/me/addresses").then((r) => {
-      const list = r.data.addresses || [];
-      const a = list.find((x) => x.is_default) || list[list.length - 1];
-      if (!a) return;
-      setAddr((cur) => (cur.full_name || cur.address ? cur : Object.fromEntries(Object.keys(cur).map((k) => [k, a[k] || ""]))));
-    }).catch(() => {});
-  }, []);
+  // Returning customers: pick from saved / previously used addresses; new customers get the form.
+  const EMPTY = { full_name: "", mobile: "", address: "", apartment: "", landmark: "", city: "", state: "", pincode: "" };
+  const pick = (a) => Object.fromEntries(Object.keys(EMPTY).map((k) => [k, a?.[k] || ""]));
+  const [saved, setSaved] = useState(null);
+  const [mode, setMode] = useState("form"); // "list" | "form"
+  const [selectedId, setSelectedId] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [savingAddr, setSavingAddr] = useState(false);
+  const DRAFT = "an_checkout_draft";
+  const loadSaved = (keepSelection) => api.get("/me/addresses").then((r) => {
+    const list = r.data.addresses || [];
+    setSaved(list);
+    let draft = null;
+    try { draft = JSON.parse(sessionStorage.getItem(DRAFT) || "null"); } catch { draft = null; }
+    if (draft && !keepSelection) {  // coming back to checkout: restore exactly what was entered/selected
+      setAddr({ ...EMPTY, ...draft.addr }); setSelectedId(draft.selectedId || null);
+      setEditingId(draft.editingId || null); setMode(list.length && draft.mode === "list" ? "list" : (list.length ? draft.mode : "form"));
+      return;
+    }
+    if (!list.length) { setMode("form"); return; }
+    const sel = list.find((x) => x.id === (keepSelection || selectedId)) || list.find((x) => x.is_default) || list[0];
+    setSelectedId(sel.id); setAddr(pick(sel)); setMode("list");
+  }).catch(() => setSaved([]));
+  useEffect(() => { loadSaved(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (saved !== null) sessionStorage.setItem(DRAFT, JSON.stringify({ addr, mode, selectedId, editingId })); }, [addr, mode, selectedId, editingId, saved]);
+  const chooseSaved = (a) => { setSelectedId(a.id); setAddr(pick(a)); setErrors({}); };
+  const startNew = () => { setEditingId(null); setSelectedId(null); setAddr(EMPTY); setErrors({}); setMode("form"); };
+  const startEdit = (a) => { setEditingId(a.id); setSelectedId(a.id); setAddr(pick(a)); setErrors({}); setMode("form"); };
+  const backToList = () => { const a = saved.find((x) => x.id === selectedId) || saved.find((x) => x.is_default) || saved[0]; setEditingId(null); chooseSaved(a); setMode("list"); };
+  const saveEdit = async () => {
+    if (!validate()) return;
+    setSavingAddr(true);
+    try { await api.put(`/me/addresses/${editingId}`, addr); toast.success("Address updated"); const id = editingId; setEditingId(null); await loadSaved(id); }
+    catch (e) { toast.error(apiError(e)); } finally { setSavingAddr(false); }
+  };
   useEffect(() => { if (cart?.items?.length) track("begin_checkout", { value: cart.items.reduce((t, i) => t + (Number(i.price) || 0) * i.qty, 0), items: cart.items.map((i) => itemOf(i, i.qty)) }); }, [cart?.items?.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (/^[1-9][0-9]{5}$/.test(addr.pincode)) {
@@ -66,7 +92,7 @@ export default function Checkout() {
 
   const placeOrder = async () => {
     if (cart.items.length === 0) return toast.error("Your cart is empty.");
-    if (!validate()) return toast.error("Please correct the highlighted details.");
+    if (!validate()) { if (mode === "list") setMode("form"); return toast.error("Please correct the highlighted details."); }
     if (serv && !serv.serviceable) return toast.error("We don't deliver to this PIN code yet.");
     setBusy(true);
     try {
@@ -79,6 +105,7 @@ export default function Checkout() {
         else if (r.status === "dismissed") toast.message("Payment not completed. You can retry from the order page.");
         else toast.error(r.error);
       }
+      sessionStorage.removeItem(DRAFT);
       navigate(`/order/${data.order.order_number}`);
     } catch (e) { toast.error(apiError(e)); } finally { setBusy(false); }
   };
@@ -92,7 +119,39 @@ export default function Checkout() {
         <div className="space-y-6">
           {/* address */}
           <div className="rounded-2xl border border-sage/30 bg-white p-6">
-            <h3 className="flex items-center gap-2 font-serif text-xl text-charcoal"><Truck className="h-5 w-5 text-forest" />Delivery Address</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 font-serif text-xl text-charcoal"><Truck className="h-5 w-5 text-forest" />Delivery Address</h3>
+              {saved?.length > 0 && <LangLink to="/account/addresses" className="text-sm font-semibold text-forest underline-offset-2 hover:underline" data-testid="checkout-manage-addresses">Manage addresses</LangLink>}
+            </div>
+            {mode === "list" && saved?.length > 0 && (
+              <div className="mt-4 space-y-3" role="radiogroup" aria-label="Saved addresses" data-testid="checkout-saved-addresses">
+                {saved.map((a) => {
+                  const on = a.id === selectedId;
+                  return (
+                    <div key={a.id} className={`flex items-start gap-3 rounded-xl border p-4 transition-colors duration-150 ${on ? "border-forest bg-forest/5" : "border-sage/40 hover:border-forest/50"}`}>
+                      <button type="button" role="radio" aria-checked={on} onClick={() => chooseSaved(a)} data-testid={`checkout-address-option-${a.id}`} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                        <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${on ? "border-forest bg-forest text-white" : "border-sage"}`}>{on && <Check className="h-3 w-3" />}</span>
+                        <span className="min-w-0 text-sm text-charcoal/80">
+                          <span className="flex flex-wrap items-center gap-2 font-semibold text-charcoal">{a.full_name}{a.label && <span className="rounded-full bg-cream px-2 py-0.5 text-[11px] font-semibold text-forest">{a.label}</span>}{a.is_default && <span className="rounded-full bg-forest/10 px-2 py-0.5 text-[11px] font-semibold text-forest">Default</span>}</span>
+                          <span className="mt-0.5 block">{[a.address, a.apartment, a.landmark].filter(Boolean).join(", ")}</span>
+                          <span className="block">{[a.city, a.state, a.pincode].filter(Boolean).join(", ")}</span>
+                          <span className="block text-charcoal/60">+91 {a.mobile}</span>
+                        </span>
+                      </button>
+                      <button type="button" onClick={() => startEdit(a)} aria-label="Edit address" data-testid={`checkout-address-edit-${a.id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-forest hover:bg-cream"><Pencil className="h-3.5 w-3.5" />Edit</button>
+                    </div>
+                  );
+                })}
+                <button type="button" onClick={startNew} data-testid="checkout-add-new-address" className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-forest/50 py-3 text-sm font-semibold text-forest hover:bg-cream"><Plus className="h-4 w-4" />Add a new address</button>
+              </div>
+            )}
+            {mode === "form" && saved?.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-cream/70 px-3 py-2 text-sm">
+                <span className="inline-flex items-center gap-1.5 text-charcoal/70"><MapPin className="h-4 w-4 text-forest" />{editingId ? "Editing a saved address" : "New address — it will be saved for next time"}</span>
+                <button type="button" onClick={backToList} data-testid="checkout-use-saved-address" className="font-semibold text-forest hover:underline">Use a saved address</button>
+              </div>
+            )}
+            {mode === "form" && <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <input placeholder="Full Name" value={addr.full_name} onChange={set("full_name")} data-testid="checkout-name" className={field} />
               <div>
@@ -114,6 +173,8 @@ export default function Checkout() {
               <input placeholder="PIN Code" value={addr.pincode} onChange={(e) => setAddr({ ...addr, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} data-testid="checkout-pincode" className={field} />
             </div>
             {Object.entries(errors).filter(([k, v]) => v && k !== "mobile").map(([k, v]) => <p key={k} className="mt-2 text-xs text-destructive" data-testid={`checkout-error-${k}`}>{v}</p>)}
+            {editingId && <button type="button" onClick={saveEdit} disabled={savingAddr} data-testid="checkout-save-address" className="mt-3 inline-flex h-10 items-center gap-2 rounded-full bg-forest px-5 text-sm font-semibold text-cream disabled:opacity-60">{savingAddr && <Loader2 className="h-4 w-4 animate-spin" />}Save changes</button>}
+            </>}
             {serv && <p className={`mt-3 text-sm ${serv.serviceable ? "text-forest" : "text-destructive"}`} data-testid="checkout-serviceability">{serv.message}</p>}
           </div>
 

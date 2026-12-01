@@ -2,6 +2,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { useEffect, useLayoutEffect } from "react";
 import { useNavigationType } from "react-router-dom";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { BackButton } from "@/components/BackButton";
 import { Toaster } from "sonner";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -52,6 +53,7 @@ export function Layout() {
       <FestivalBackdrop />
       <Header />
       <main className="flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+        <BackButton />
         <Outlet />
       </main>
       {/* Footer is desktop/tablet only; on mobile its links live in the menu's "Information & Support". */}

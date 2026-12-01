@@ -109,3 +109,6 @@ frontend/build/
 frontend/public/downloads/
 frontend/public/downloads/49e4efc8077e3ac07f2df51c/AaharNest-selfhost.zip
 frontend/node_modules/.cache/default-development/0.pack
+backend/branded_preview/
+backend/branded_photos_report.json
+frontend/node_modules/.cache/default-development/5.pack

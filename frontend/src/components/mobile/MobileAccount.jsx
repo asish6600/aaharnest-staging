@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { Package, Truck, Heart, MapPin, CreditCard, User, Bell, LifeBuoy, Shield, LogOut, ChevronRight, ArrowLeft, Pencil, Bookmark, Coins } from "lucide-react";
+import { Package, Truck, Heart, MapPin, CreditCard, User, Bell, LifeBuoy, Shield, LogOut, ChevronRight, Pencil, Bookmark, Coins } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
@@ -115,7 +115,6 @@ export function MobileAccountLayout() {
       {!sub ? <Dashboard /> : (
         <>
           <div className="mb-4 flex items-center gap-2">
-            <LangLink to="/account" aria-label="Back to account" data-testid="account-back" className="an-icon-btn"><ArrowLeft className="h-5 w-5" /></LangLink>
             <h1 className="font-serif text-[24px]" data-testid="account-section-title">{TITLES[sub] || "Account"}</h1>
           </div>
           <Outlet />

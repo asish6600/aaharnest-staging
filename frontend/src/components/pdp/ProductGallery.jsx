@@ -1,17 +1,15 @@
 import { useRef, useState } from "react";
-import { Expand, Heart, X } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Heart } from "lucide-react";
 import { ProductImg } from "@/components/ProductImg";
 import { PackBrandTag } from "@/components/Logo";
 
 /* Reusable product gallery.
-   - md+: vertical thumbnails (lg) / horizontal (md), hover-zoom on the main image, click opens full-size view.
-   - < md: full-width swipeable gallery with dots + thumbnail strip, tap to zoom, wishlist on the photo.
+   - md+: vertical thumbnails (lg) / horizontal (md), hover magnifier on the main image (no click-to-zoom).
+   - < md: full-width swipeable gallery with dots + thumbnail strip, wishlist on the photo.
    Square frames everywhere, so nothing shifts while images load. */
 export function ProductGallery({ p, wished, onWish }) {
   const images = (p.images?.length ? p.images : [p.image]).filter(Boolean);
   const [idx, setIdx] = useState(0);
-  const [zoom, setZoom] = useState(false);
   const [origin, setOrigin] = useState(null);
   const track = useRef(null);
   const i = Math.min(idx, images.length - 1);
@@ -35,11 +33,11 @@ export function ProductGallery({ p, wished, onWish }) {
           <div ref={track} onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
             className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-testid="m-pdp-gallery">
             {images.map((src, n) => (
-              <button key={src + n} type="button" onClick={() => setZoom(true)} aria-label="Zoom image" className="w-full shrink-0 snap-center">
+              <div key={src + n} className="w-full shrink-0 snap-center">
                 <ProductImg p={p} src={src} index={n} sizes="100vw" alt={n === 0 ? p.name : `${p.name} — image ${n + 1}`}
                   fetchPriority={n === 0 ? "high" : undefined} loading={n === 0 ? "eager" : "lazy"}
                   className="aspect-square w-full object-cover" data-testid={n === 0 ? "product-main-image" : undefined} />
-              </button>
+              </div>
             ))}
           </div>
           <button type="button" onClick={onWish} aria-label={wished ? "Remove from wishlist" : "Add to wishlist"} aria-pressed={wished} data-testid="pdp-wishlist"
@@ -66,32 +64,17 @@ export function ProductGallery({ p, wished, onWish }) {
           </div>
         )}
         <div className="relative order-1 min-w-0 flex-1 lg:order-2">
-          <button type="button" onClick={() => setZoom(true)} onMouseMove={onMove} onMouseLeave={() => setOrigin(null)}
-            aria-label="Open full-size image" data-testid="pdp-main-image-button"
-            className="group block w-full cursor-zoom-in overflow-hidden rounded-[26px] border border-nest-sand bg-white shadow-[0_10px_40px_-18px_rgba(23,75,50,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nest-forest">
+          <div onMouseMove={onMove} onMouseLeave={() => setOrigin(null)} data-testid="pdp-main-image-button"
+            className="group block w-full cursor-crosshair overflow-hidden rounded-[26px] border border-nest-sand bg-white shadow-[0_10px_40px_-18px_rgba(23,75,50,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nest-forest">
             <ProductImg p={p} src={images[i]} index={i} sizes="(min-width: 1280px) 40vw, 50vw" alt={p.name}
               fetchPriority="high" data-testid="product-main-image"
               style={origin ? { transformOrigin: origin, transform: "scale(1.8)" } : undefined}
               className="aspect-square w-full object-cover transition-transform duration-200 ease-out" />
-          </button>
-          <span className="pointer-events-none absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-nest-charcoal/70 shadow-sm"><Expand className="h-4 w-4" /></span>
+          </div>
           <PackBrandTag className="pointer-events-none absolute bottom-4 right-4" />
         </div>
       </div>
 
-      <Dialog open={zoom} onOpenChange={setZoom}>
-        <DialogContent className="max-w-[min(92vw,900px)] border-none bg-white p-2 sm:rounded-3xl [&>button]:hidden" data-testid="pdp-zoom-dialog">
-          <DialogTitle className="sr-only">{p.name}</DialogTitle>
-          <div className="overflow-auto rounded-2xl">
-            <ProductImg p={p} src={images[i]} index={i} sizes="900px" alt={p.name} className="w-full object-contain" />
-          </div>
-          {images.length > 1 && <div className="flex justify-center gap-2 p-2">{images.map((_, n) => <Thumb key={n} n={n} className="h-12 w-12" />)}</div>}
-          <div className="absolute right-4 top-4">
-            <button type="button" onClick={() => setZoom(false)} aria-label="Close" data-testid="pdp-zoom-close"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-nest-charcoal shadow"><X className="h-5 w-5" /></button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

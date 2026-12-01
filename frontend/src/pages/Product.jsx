@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, BadgeCheck, Heart, Boxes, ChevronRight, Loader2, ShoppingCart, Sparkles } from "lucide-react";
+import { BadgeCheck, Heart, Boxes, ChevronRight, Loader2, ShoppingCart, Sparkles } from "lucide-react";
 import { track, itemOf } from "@/lib/analytics";
 import { inr } from "@/lib/api";
 import { Container } from "@/components/common";
@@ -58,10 +58,9 @@ export default function Product() {
 
   return (
     <div className="bg-nest-warm pb-[calc(88px+env(safe-area-inset-bottom))] text-nest-charcoal lg:pb-0" data-testid="product-detail">
-      <Container className="pt-4 md:pt-6">
+      <Container className="pt-3 md:pt-4">
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="mb-4 flex min-w-0 items-center gap-1.5 text-[13px] text-nest-charcoal/55 md:mb-6" data-testid="pdp-breadcrumb">
-          <button type="button" onClick={() => window.history.back()} aria-label="Back" className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-nest-charcoal md:hidden"><ArrowLeft className="h-4 w-4" /></button>
           <LangLink to="/" className="hidden hover:text-nest-forest md:inline">Home</LangLink><ChevronRight className="hidden h-3.5 w-3.5 shrink-0 md:block" />
           <LangLink to={`/categories/${p.category}`} className="shrink-0 capitalize hover:text-nest-forest">{category}</LangLink><ChevronRight className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate font-semibold text-nest-charcoal" aria-current="page">{p.name}</span>

@@ -174,6 +174,14 @@ Safety behaviour is unchanged:
 - SEO drafts are stored as `PENDING` suggestions and only go live when approved.
 - If a key is missing: the support bot uses its rule-based answers and raises human tickets, SEO drafts return a clear "not configured" message, and the image pipeline uses careful classic correction. Shopping, checkout, accounts and administration are unaffected.
 
+**Branded product photos.** These are generated once with your Cloudflare key:
+```bash
+.venv/bin/python scripts/brand_product_photos.py --slugs cold-pressed-sesame-oil   # preview: writes files, DB unchanged
+.venv/bin/python scripts/brand_product_photos.py --all --apply --skip-done          # all products; safe to re-run
+```
+- The run needs the Cloudflare **Workers Paid** plan. The free allowance of 10,000 neurons per day covers only a handful of images.
+- The script stops cleanly when the quota runs out. Re-run it with `--skip-done` to continue where it stopped.
+
 ## 9. File storage
 
 **Recommendation: `STORAGE_BACKEND=local`** on the VPS disk (`/var/lib/aaharnest/storage`).

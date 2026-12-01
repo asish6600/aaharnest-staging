@@ -202,7 +202,7 @@ def _dims(w: int, h: int, longest: int = 1024) -> tuple[int, int]:
     return rnd(w), rnd(h)
 
 
-async def edit_image(jpeg: bytes, prompt: str, width: int, height: int, *, timeout: float | None = None) -> bytes:
+async def edit_image(jpeg: bytes | None, prompt: str, width: int, height: int, *, timeout: float | None = None) -> bytes:
     """Reference-image edit. `jpeg` must already be < 512×512 (Workers AI limit for FLUX.2
     reference inputs). Returns the edited image bytes. The caller runs the structural
     comparison and discards anything that altered the product."""
@@ -218,8 +218,9 @@ async def edit_image(jpeg: bytes, prompt: str, width: int, height: int, *, timeo
         "width": (None, str(ow)),
         "height": (None, str(oh)),
         "steps": (None, _env("AI_IMAGE_STEPS", "25")),
-        "input_image_0": ("source.jpg", jpeg, "image/jpeg"),
     }
+    if jpeg:  # reference-image edit; omitted = plain text-to-image generation
+        files["input_image_0"] = ("source.jpg", jpeg, "image/jpeg")
     r = await _post_with_retry(f"{CF_BASE}/{acct}/ai/run/{image_model()}", timeout=t, attempts=2,
                                headers={"Authorization": f"Bearer {token}"}, files=files)
     ctype = r.headers.get("content-type", "")
