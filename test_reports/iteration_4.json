@@ -1,0 +1,40 @@
+{
+  "summary": "Retested all iteration_3 fixes against the public URL. All 9 requested items PASS. Rate-limit spoof fix: 10 bad customer logins with different spoofed X-Forwarded-For -> 401 x8 then 429 x2. Per-account cap login-acct (20/15min) verified via localhost with rotating client IPs: 401 x20 then 429. Studio spoof test: 401 x6 then 429. Checkout prefills every field from the saved address and the fields stay editable. Pack size shows on the confirmation page, in account orders and in the Studio order sheet (with SKU). Trust Marks cards wrap, nothing is clipped, and placeholder cards show only the placeholder pill. The article partial update kept body, sections and status. /en/categories has one h1 on desktop and on mobile. robots.txt contains Disallow: /*/admin. The mobile chat launcher is hidden only on cart and checkout. Seed safety: product, recipe and category counts stayed 112/34/15 across a restart, and the edited price (100) persisted before I reverted it to 99. Regression: growth_ai_smoke 25/25, pytest 26/26, home/PDP desktop+mobile OK, 20 Growth tabs render, no console errors except the expected guest 401 from /auth/me.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "security.client_ip", "issue": "When X-Forwarded-For has <= TRUSTED_PROXY_HOPS entries it falls back to fwd[0], which the client supplies. This is safe behind CF+LB, but a request that bypasses a hop (e.g. direct to the LB) can still spoof. Consider falling back to request.client.host instead."},
+      {"endpoint": "rate_limit", "issue": "Buckets are still in-memory (iteration_3 asked to persist them): a restart or multiple workers reset or split the limits."},
+      {"endpoint": "POST /api/studio/auth/login", "issue": "Staff lockout is MAX_FAILED_LOGINS=5 but the IP+email limit is 6, so anyone who knows a staff email can lock that account for 15 min from a single IP (DoS). I used a non-existent email for the spoof test for this reason and did not touch qa.order-manager."},
+      {"endpoint": "GET /api/me/addresses", "issue": "Response includes user_id. DELETE of the default address does not promote another address to default."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Storefront footer (desktop 1920)", "issues": ["The 'Need help?' chat launcher sits on top of the footer language selector at bottom-right (shows as 'Engli...')"]},
+      {"screen": "Checkout order summary", "issues": ["Item lines show 'Organic Bajra (Pearl Millet) x 1' with no pack size, unlike the confirmation page and account orders"]},
+      {"screen": "Studio FSSAI & ISO Marks", "issues": ["'Valid until' uses the browser's native date input instead of the shadcn calendar"]},
+      {"screen": "Footer 'Made in India' pill", "issues": ["Orange/green text on a white pill still has low contrast"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/iter4_seed_price.py", "/app/backend/tests/iter4_article_partial.py", "/app/backend/tests/test_prod_readiness_iter3.py", "/app/backend/tests/test_growth_ai_batch.py", "/app/backend/tests/growth_ai_smoke.py", "/app/test_reports/pytest/pytest_iter4.xml"],
+  "action_items": [
+    "Optional: move the desktop chat launcher or the footer language selector so they don't overlap",
+    "Optional: show pack_size on checkout order-summary lines",
+    "Optional: client_ip fallback to request.client.host when XFF is shorter than the trusted hops; persist rate-limit buckets",
+    "Optional: align Studio lockout (5) with the per-IP+email limit, or add a CAPTCHA/backoff, to reduce the staff-account lockout DoS"
+  ],
+  "critical_code_review_comments": [
+    "Checkout prefill picks the default address, else the last one. There is no picker for customers with several addresses (iteration_3 suggested one).",
+    "update_piece exclude_unset works. Note that sending tags: [] or body: '' explicitly still clears them, which is intended.",
+    "Studio Orders list table has no items column. Pack size and SKU appear in the order sheet and the refund dialog, which matches the request."
+  ],
+  "updated_files": ["/app/backend/tests/iter4_seed_price.py", "/app/backend/tests/iter4_article_partial.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created the TEST_ Prefill address for the customer and deleted it by id afterwards (the customer has 0 addresses again). Added bajra and ragi to the customer cart and removed both (the cart is empty). Set organic-bajra price to 100 and reverted it to 99; the only field diff versus the snapshot is updated_at. The draft article was PUT with its same title and DRAFT status, so admin_managed and updated_at were set. No TEST_ users were created.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend was restarted at about 08:29, which cleared the rate-limit buckets. Do NOT run wrong-password studio logins on real qa.* accounts: 5 fails locks the account for 15 min. Use a non-existent email for limit tests. To test the per-account login cap, hit localhost:8001 with XFF 'client, hop1, hop2' and rotate the client value. The order for display checks is AN261104249464 (slug organic-ragi-whole-500g, sku AN-MLT-001-500G). Valid PDP slugs: organic-bajra, organic-ragi-whole-500g (organic-ragi is 404). Growth Studio tabs are role=tab but there is no role=tabpanel, so read main inner_text instead."
+}

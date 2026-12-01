@@ -1,0 +1,21 @@
+{
+  "summary": "Retested the iteration 5 fixes for Razorpay (keys absent in preview) and ran COD regression. Everything passed. Stubbed lifecycle script: 29/29. Public pytest: 15/15, which includes 4 new iteration 6 tests for retry 400, invoice 409/200 for customer and admin, and the PENDING_PAYMENT filter. UI on the owner account, with seeded TEST orders that were removed afterwards: Account > My Orders shows the payment labels 'Online · unpaid', 'Paid online' and 'COD'. The Invoice button is hidden only for the unpaid online order. 'Complete payment' (order-pay-now-<n>) opens /order/<n>. Retry Payment shows the toast 'Online payment is not available right now. Please try again later or contact support.' In Studio as the order manager: the 'Pending payment' pill filters to the 1 pending order. Download invoice is hidden for the pending order and shown for the paid-online and COD orders (both PDFs downloaded). SHIPPED on the pending order closes the ConfirmDialog, shows the 409 toast and leaves the status at PENDING PAYMENT. A full COD checkout through the UI worked: the online option is hidden with an unavailable note, then the confirmation page, invoice panel and 'Cash on Delivery' label all appeared.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "POST /api/studio/webhooks/razorpay", "issue": "The bare 'except Exception' around webhook_events.insert_one treats any DB error as 'duplicate' and returns 200. A transient Mongo failure would make Razorpay stop retrying, so the event would be lost. Catch only pymongo DuplicateKeyError. Also, json.loads runs before the claim and is unguarded, so a malformed body with a valid signature returns 500."},
+    {"endpoint": "payments.invoiceable", "issue": "A CANCELLED COD order is still invoiceable (status != PENDING_PAYMENT). Confirm this is intended."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_razorpay_public.py", "/app/backend/tests/razorpay_flow_check.py", "/app/backend/tests/iter6_seed_ui_orders.py", "/app/test_reports/pytest/iter6_rzp.xml"],
+  "action_items": ["Optional: in razorpay_webhook, catch only DuplicateKeyError (not Exception) as 'duplicate'"],
+  "critical_code_review_comments": [
+    "studio_ops.razorpay_webhook: narrow the exception to DuplicateKeyError, and wrap json.loads so a bad body returns 400.",
+    "The invoice-eligibility rule is duplicated inline in Account.jsx and in Studio Orders.jsx. Consider exposing an 'invoiceable' flag from the API so the UI and backend can't drift apart.",
+    "Account 'Online · unpaid' is also shown for cancelled unpaid online orders. That's acceptable, but 'Online · cancelled' would be clearer."
+  ],
+  "updated_files": ["/app/backend/tests/test_razorpay_public.py (added TestInvoiceAndRetryIter6)", "/app/backend/tests/iter6_seed_ui_orders.py (new seed/clean helper)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Inserted 3 TEST orders (pending, paid-online, COD) on the owner account through iter6_seed_ui_orders.py, and placed 1 UI COD order (AN261104241776). All were deleted and stock was restored (organic-ragi-whole stock 76 / sales 177, unchanged). Pre-existing order AN261104249464 (COD, CANCELLED, 'QA test order cancelled during cleanup') was left in place: it came from an earlier run and is not mine.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: python tests/razorpay_flow_check.py (29 checks) and pytest tests/test_razorpay_public.py -n 0 (15 tests). For UI, seed with python tests/iter6_seed_ui_orders.py seed and remove with python tests/iter6_seed_ui_orders.py clean. The Studio MFA OTP auto-submits after 6 digits (don't click studio-mfa-submit), and each new login must wait for the next 30s TOTP window. Wait for order-detail-status before checking order-invoice-download (the sheet loads asynchronously)."
+}

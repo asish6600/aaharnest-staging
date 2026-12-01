@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 45 40% 95%;      /* warm cream */
+        --foreground: 140 7% 15%;      /* charcoal */
+        --card: 0 0% 100%;
+        --card-foreground: 140 7% 15%;
+        --popover: 0 0% 100%;
+        --popover-foreground: 140 7% 15%;
+        --primary: 152 52% 19%;        /* forest green */
+        --primary-foreground: 45 40% 97%;
+        --secondary: 97 24% 60%;       /* sage */
+        --secondary-foreground: 140 7% 15%;
+        --muted: 45 30% 90%;
+        --muted-foreground: 140 7% 38%;
+        --accent: 38 73% 50%;          /* amber */
+        --accent-foreground: 140 10% 12%;
+        --destructive: 0 72% 42%;
+        --destructive-foreground: 0 0% 98%;
+        --border: 97 20% 80%;
+        --input: 97 18% 82%;
+        --ring: 152 52% 19%;
+        --radius: 0.75rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    html {
+        scroll-behavior: smooth;
+    }
+    body {
+        margin: 0;
+        /* Safety net: no single over-wide element (a tab row, a table, a long
+           unbroken string) may drag the whole page into a sideways scroll on a
+           phone or tablet. Wide content scrolls inside its own container. */
+        overflow-x: hidden;
+        @apply bg-cream text-charcoal font-sans antialiased;
+    }
+    h1, h2, h3, h4 {
+        @apply font-serif;
+    }
+    ::selection {
+        background: #D99A22;
+        color: #252A27;
+    }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: #F8F5EC; }
+    ::-webkit-scrollbar-thumb { background: #8FAF82; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #174A35; }
+}
+
+/* Tricolour: Saffron -> White -> Green */
+.tricolour-text {
+    background: linear-gradient(90deg, #FF9933 0%, #f3f3f3 50%, #138808 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+}
+.tricolour-underline {
+    position: relative;
+}
+.tricolour-underline::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -6px;
+    height: 3px;
+    width: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #FF9933 0%, #ffffff 50%, #138808 100%);
+    background-size: 200% auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .tricolour-text, .tricolour-underline::after {
+        animation: tricolour-shift 6s linear infinite;
+    }
+}
+@keyframes tricolour-shift {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
+}
+
+.grain {
+    background-image: radial-gradient(rgba(37,42,39,0.04) 1px, transparent 1px);
+    background-size: 4px 4px;
+}
+
+@layer base {
+    [data-debug-wrapper="true"] {
+        display: contents !important;
+    }
+    [data-debug-wrapper="true"] > * {
+        margin: inherit;
+        padding: inherit;
+        gap: inherit;
+    }
+}
+
+/* Mobile showcase category ribbons */
+@keyframes an-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.an-marquee { animation: an-marquee 38s linear infinite; }
+.an-marquee-rev { animation: an-marquee 44s linear infinite reverse; }
+@media (prefers-reduced-motion: reduce) { .an-marquee, .an-marquee-rev { animation: none; } }
+
+/* ===== AaharNest Nature-Tech design tokens (Categories page = reference) ===== */
+:root {
+  --an-deep: #073B29; --an-green: #174B36; --an-dark: #103F2D; --an-gold: #E8B547; --an-lime: #C9EE8B;
+  --an-ivory: #F8F4EA; --an-cream: #FFFDF7; --an-sage: #DDE8D5; --an-text: #172E24; --an-muted: #65766B;
+  --an-radius-card: 22px; --an-shadow: 0 6px 18px rgba(23, 46, 36, 0.06);
+}
+.an-btn-primary, .an-btn-gold, .an-btn-secondary, .an-btn-secondary-dark {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 44px; padding: 0 1.15rem;
+  border-radius: 9999px; font-size: 14px; font-weight: 700; transition: transform .15s ease, background-color .15s ease, border-color .15s ease;
+}
+.an-btn-primary { background: var(--an-green); color: #fff; }
+.an-btn-gold { background: var(--an-gold); color: var(--an-deep); }
+.an-btn-secondary { background: var(--an-cream); color: var(--an-green); border: 1px solid var(--an-green); }
+.an-btn-secondary-dark { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); backdrop-filter: blur(6px); }
+.an-btn-primary:active, .an-btn-gold:active, .an-btn-secondary:active, .an-btn-secondary-dark:active { transform: scale(.97); }
+.an-btn-primary:disabled, .an-btn-gold:disabled { opacity: .5; }
+.an-chip { display: inline-flex; align-items: center; gap: .35rem; height: 36px; padding: 0 .9rem; border-radius: 9999px; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--an-sage); background: var(--an-cream); color: var(--an-green); transition: background-color .15s ease; }
+.an-chip[aria-pressed="true"], .an-chip.is-active { background: var(--an-lime); color: var(--an-deep); border-color: var(--an-lime); }
+.an-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 9999px;
+  background: var(--an-cream); color: var(--an-green); border: 1px solid var(--an-sage); transition: transform .15s ease; }
+.an-icon-btn:active { transform: scale(.94); }
+.an-input { width: 100%; height: 46px; border-radius: 16px; border: 1px solid var(--an-sage); background: #fff; padding: 0 14px; font-size: 15px; color: var(--an-text); outline: none; }
+.an-input:focus { border-color: var(--an-green); box-shadow: 0 0 0 3px rgba(201,238,139,.55); }
+
+/* Phones: shared buttons follow the token system without touching desktop */
+@media (max-width: 767.98px) {
+  body { background: var(--an-ivory); }
+}

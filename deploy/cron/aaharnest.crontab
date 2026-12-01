@@ -1,0 +1,16 @@
+# /etc/cron.d/aaharnest — scheduled jobs (replaces .emergent/crons.yml)
+# Install: sudo cp deploy/cron/aaharnest.crontab /etc/cron.d/aaharnest && sudo chmod 644 /etc/cron.d/aaharnest
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=Asia/Kolkata
+
+# Daily technical SEO audit, sitemap/feed checks and alerts — 06:30 IST
+30 6 * * *   aaharnest /home/aaharnest/app/deploy/cron/aaharnest-cron.sh seo-monitor     >> /var/log/aaharnest/cron.log 2>&1
+# Every 30 min: re-validate changed products (metadata, structured data, Merchant sync)
+*/30 * * * * aaharnest /home/aaharnest/app/deploy/cron/aaharnest-cron.sh seo-sync        >> /var/log/aaharnest/cron.log 2>&1
+# Weekly Monday 05:00 IST: AI-visibility check (skips when PERPLEXITY_API_KEY is empty)
+0 5 * * 1    aaharnest /home/aaharnest/app/deploy/cron/aaharnest-cron.sh geo-perplexity  >> /var/log/aaharnest/cron.log 2>&1
+# Every 5 min: payment reminders + auto-cancel unpaid online orders (checks Razorpay first) and release stock
+*/5 * * * *  aaharnest /home/aaharnest/app/deploy/cron/aaharnest-cron.sh payments-expire >> /var/log/aaharnest/cron.log 2>&1
+# Nightly backup — 02:15 IST
+15 2 * * *   aaharnest /home/aaharnest/app/deploy/backup/backup.sh                       >> /var/log/aaharnest/backup.log 2>&1

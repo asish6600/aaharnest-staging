@@ -1,0 +1,45 @@
+{
+  "summary": "Search & AI Growth Studio tested end to end (backend + Studio UI + storefront SEO/regression). Backend: growth_ai_smoke.py (RUN_AI=0) 23/23 pass. New pytest test_growth_ai_studio.py 19/19 pass: cron 401 without bearer or with a wrong bearer, 202 with WEBHOOK_CRON_SECRET for all 3 endpoints; order-manager gets 403 on 5 SEO endpoints; content-manager gets 403 on OAuth start; GEO CRUD and restricted prompts; translation lifecycle and sitemap; sync; monitor; ack; honest empty performance states; AI 503 handled. UI (1920px): login with password + TOTP works; header reads 'Search & AI Growth Studio'; all 20 tabs render with no page errors. Integrations shows 'OAuth client not configured', the redirect URI list and a disabled Connect button; cfg-merchant_data_source_id and cfg-merchant-push-enabled exist; saving push without the IDs shows an error toast. AI tab shows the budget error as a toast with no crash, and the status filters work. GEO: the fresh-vegetables prompt is rejected; add prompt, record observation, see it in geo-recent and the copilot card, and delete prompt all work; the Perplexity state and disabled run button are correct. Translations: saving hi for organic-ragi-whole shows the 'Live' pill. The storefront /hi product page shows the Hindi name and description on desktop and mobile, canonical /hi/..., and hreflang en, hi and x-default; /bn canonical points to /en/. The sitemap includes /hi/product/organic-ragi-whole and no /hi/recipes/. The translation was cleaned up afterwards. Alerts: monitor-run adds a row and there are no open alerts. Performance shows perf-gsc-empty and disabled GA4/Merchant load buttons. Sync: an inventory PATCH creates a sync log row in about 2.1s (2 of 3 attempts; the 1st took more than 8s). Storefront home, shop, product and add-to-cart work on desktop and mobile, and Product + BreadcrumbList JSON-LD is present on both.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/studio/seo/ai/generate", "issue": "The 503 detail passes the raw litellm error through, including a key fragment: 'Key=dbldb0hjb4ps73f6oing (sk-...CNpw)'. It shows in the Studio toast. Sanitise it to a friendly message (e.g. 'AI budget exhausted') and log the full error on the server only."},
+      {"endpoint": "schedule_sync (seo_growth.py)", "issue": "Possible lost or delayed trigger. If a sync task is still running, schedule_sync returns early without setting _sync_pending['flag'], so a catalogue change made during a running sync is not re-synced until the next trigger or the 30-min cron. Observed once: the first inventory PATCH produced no log row within 8s. Set the pending flag when the task exists but is not done."},
+      {"endpoint": "DELETE /api/studio/seo/geo/prompts/{pid}", "issue": "Orphan data: deleting a prompt leaves its geo_observations, which still count in the summary. There is no API to delete an observation. It also returns 200 for a missing id (no 404)."},
+      {"endpoint": "POST /api/studio/seo/alerts/{aid}/ack, DELETE /translations/{slug}/{lang}", "issue": "Returns 200 for unknown ids or slugs (no 404 check)."},
+      {"endpoint": "POST /api/studio/seo/geo/prompts", "issue": "No duplicate check. growth_ai_smoke.py adds 'where to buy wooden cold pressed mustard oil from Odisha online' plus a chatgpt observation on every run and never cleans up, so the DB now has 3 duplicate prompts and 3 observations (ChatGPT card shows 0/3)."},
+      {"endpoint": "GET /api/sitemap.xml and Integrations 'In use now'", "issue": "Environment config: site URL resolves to an old preview host (https://0465f4fa-...preview.emergentagent.com, APP_URL) instead of the current preview domain. Not a code bug, but sitemap, canonical and feed hosts differ from the URL being tested."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Languages & hreflang tab", "issues": ["Rows for products with the same name (3x 'Organic Ragi (Finger Millet)', 3x 'Organic Ragi Flour') can't be told apart. Show the slug or pack size."]},
+      {"screen": "Catalogue Sync tab", "issues": ["A manual 'Sync now' with no changes shows 'Sync complete' but adds no log row. Consider showing 'No changes' so staff aren't confused."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_growth_ai_studio.py", "/app/backend/tests/growth_ai_smoke.py", "/app/backend/tests/sync_autotrigger_check.py", "/app/backend/tests/sync_latency_check.py", "/app/backend/tests/growth_cleanup_check.py", "/app/test_reports/pytest/pytest_growth_ai.xml"],
+  "action_items": [
+    "Sanitise the AI 503 error message so it doesn't show the litellm key fragment",
+    "In schedule_sync, set _sync_pending['flag']=True when a task is already in flight, so changes made during a running sync aren't dropped",
+    "Delete a prompt's observations when the prompt is deleted (or add an observation delete endpoint); return 404 for unknown ids on prompt delete, alert ack and translation delete",
+    "Make growth_ai_smoke.py delete the GEO prompt it creates; optionally dedupe identical prompts",
+    "Confirm APP_URL / Live website URL for this preview (sitemap currently uses the old 0465f4fa preview host)"
+  ],
+  "critical_code_review_comments": [
+    "seo_growth.py is 982 lines; split into oauth / ai / geo / sync_monitor / cron modules",
+    "_rate_limit counts failed LLM calls (e.g. budget errors) toward the 40/hour quota",
+    "_tok_cache, _ai_calls and _sync_pending are per-process in-memory state; with multiple uvicorn workers the rate limit and debounce are per worker",
+    "FAQPage JSON-LD code path exists (useProductSEO.js) but couldn't be verified end to end: approving FAQs needs AI generation, which is blocked by the LLM budget",
+    "Pre-existing storefront content shows FSSAI 'Lic. 10026XXXXXXXXX' placeholder and ISO badges on the product page. Not part of this change, but at odds with the 'no invented certification claims' policy"
+  ],
+  "updated_files": ["/app/backend/tests/test_growth_ai_studio.py", "/app/backend/tests/sync_autotrigger_check.py", "/app/backend/tests/sync_latency_check.py", "/app/backend/tests/growth_cleanup_check.py"],
+  "success_rate": {"backend": "100% (42/42 checks; AI generation excluded due to LLM budget)", "frontend": "100% of requested flows (1 flaky sync timing)"},
+  "flaky_tests": ["Auto-trigger sync after inventory PATCH: 1 of 3 attempts took >8s to log (others 2.1s), likely the schedule_sync early-return race"],
+  "seed_data_creation": "None. TEST_ GEO prompts were deleted via the API; the 2 TEST_ observations I created were deleted by id; the hi translation for organic-ragi-whole was removed via DELETE. organic-ragi-whole stock was changed temporarily and restored to 76. Leftover data from growth_ai_smoke.py runs: 3 duplicate mustard-oil prompts and 3 chatgpt observations.",
+  "test_credentials": "From /app/memory/test_credentials.md: qa.*@qa.aaharnest.com / QaStudio#2026!x, TOTP JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP. The MFA OTP auto-submits after 6 digits; wait for the next 30s window between logins of the same account.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_growth_ai_studio.py -n 1 (pytest.ini forces xdist; use -n 1 so a single login per module avoids TOTP replay). Studio login in Playwright: fill studio-login-email/password, submit, click the first [data-testid^=studio-mfa-otp] and type the code (auto-submits). AI generation can't be tested until the Emergent LLM budget is topped up; then test approve with claim guardrails, FAQ approval, and FAQPage JSON-LD on desktop and mobile product pages."
+}

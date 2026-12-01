@@ -1,0 +1,139 @@
+/* ============================================================
+   Compact festival banner — animation layers.
+   transform + opacity only (compositor-friendly, no layout, no filters).
+   ============================================================ */
+.fb-root { contain: layout paint; container-type: inline-size; container-name: fb; }
+
+/* ---------- responsive copy column (container queries: the banner's OWN width) ---------- */
+.fb-front { width: 32%; }
+.fb-col { display: flex; flex-direction: column; justify-content: center; width: 68%; padding-left: 12px; }
+.fb-eyebrow { font-size: 10px; }
+.fb-ends { font-size: 8.5px; letter-spacing: .04em; }
+.fb-ends-icon { width: 9px; height: 9px; }
+.fb-ends { animation: fb-copy-in .6s ease-out .3s both; }
+.fb-heading { font-size: 15px; }
+.fb-sub { display: none; font-size: 12.5px; }
+.fb-actions { margin-top: 6px; }
+.fb-chip { padding: 3px 6px; font-size: 10px; }
+.fb-cta { height: 26px; padding: 0 8px; font-size: 11px; }
+.fb-cta-arrow { display: none; }
+@container fb (min-width: 320px) {
+  .fb-col { padding-left: 14px; }
+  .fb-chip { padding: 3px 8px; font-size: 10.5px; }
+  .fb-cta { padding: 0 10px; }
+  .fb-cta-arrow { display: block; }
+}
+@container fb (min-width: 340px) {
+  .fb-front { width: 36%; }
+  .fb-col { width: 64%; padding-left: 16px; }
+  .fb-eyebrow { font-size: 10.5px; }
+  .fb-ends { font-size: 9px; }
+  .fb-heading { font-size: 16.5px; }
+  .fb-chip { font-size: 11px; }
+  .fb-cta { font-size: 12px; }
+}
+@container fb (min-width: 700px) {
+  .fb-front { width: 38%; }
+  .fb-col { width: 60%; flex-direction: row; align-items: center; justify-content: flex-start; gap: 24px; padding-left: 24px; }
+  .fb-textblock { flex: 1 1 auto; }
+  .fb-eyebrow { font-size: 12px; }
+  .fb-ends { font-size: 10.5px; padding: 2px 8px; }
+  .fb-ends-icon { width: 11px; height: 11px; }
+  .fb-heading { font-size: 20px; }
+  .fb-sub { display: block; }
+  .fb-actions { margin-top: 0; gap: 12px; flex-shrink: 0; }
+  .fb-chip { padding: 6px 12px; font-size: 13px; }
+  .fb-cta { height: 36px; padding: 0 16px; font-size: 13px; }
+}
+.fb-root * { box-sizing: border-box; }
+.fb-fx, .fb-front { position: absolute; pointer-events: none; overflow: hidden; }
+.fb-anim { will-change: transform, opacity; animation-fill-mode: both; }
+
+/* pause everything while the banner is off-screen or the tab is hidden */
+.fb-root[data-play="off"] .fb-anim,
+.fb-root[data-play="off"] .fb-art,
+.fb-root[data-play="off"] .fb-cta-sheen { animation-play-state: paused !important; }
+
+/* L1 — background artwork: very slow drift (never on sacred artwork) */
+.fb-art-drift { animation: fb-art-drift 26s ease-in-out infinite alternate; transform-origin: 70% 50%; }
+@keyframes fb-art-drift { from { transform: scale(1.02) translate3d(0, 0, 0); } to { transform: scale(1.07) translate3d(-1.2%, -2%, 0); } }
+
+/* ---------- particles (shared) ---------- */
+.fb-dot { position: absolute; border-radius: 9999px; }
+.fb-rise { animation-name: fb-rise; animation-timing-function: linear; animation-iteration-count: infinite; }
+@keyframes fb-rise {
+  0% { transform: translate3d(0, 18px, 0) scale(.55); opacity: 0; }
+  25% { opacity: var(--o, .85); }
+  80% { opacity: calc(var(--o, .85) * .8); }
+  100% { transform: translate3d(var(--dx, -10px), -46px, 0) scale(1.05); opacity: 0; }
+}
+.fb-twinkle { animation-name: fb-twinkle; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+@keyframes fb-twinkle { 0%, 100% { opacity: .12; transform: scale(.6) rotate(0deg); } 50% { opacity: var(--o, .95); transform: scale(1) rotate(45deg); } }
+.fb-pulse { animation-name: fb-pulse; animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-direction: alternate; }
+@keyframes fb-pulse { from { opacity: var(--lo, .25); transform: scale(.94); } to { opacity: var(--hi, .6); transform: scale(1.06); } }
+
+/* ---------- Durga Puja: golden light shimmer ---------- */
+.fb-shimmer { animation: fb-shimmer 11s ease-in-out infinite; }
+@keyframes fb-shimmer { 0%, 18% { transform: translate3d(-140%, 0, 0) skewX(-18deg); opacity: 0; } 30% { opacity: .55; } 62% { opacity: .5; } 74%, 100% { transform: translate3d(260%, 0, 0) skewX(-18deg); opacity: 0; } }
+
+/* ---------- fireworks (Diwali / New Year) — irregular: each burst has its own cycle ---------- */
+.fb-trail { animation-name: fb-trail; animation-timing-function: cubic-bezier(.2,.7,.4,1); animation-iteration-count: infinite; transform-origin: 50% 100%; }
+@keyframes fb-trail { 0% { transform: translate3d(0, 46px, 0) scaleY(.4); opacity: 0; } 2% { opacity: .9; } 11% { transform: translate3d(0, 0, 0) scaleY(1); opacity: .9; } 13%, 100% { transform: translate3d(0, 0, 0) scaleY(.2); opacity: 0; } }
+.fb-burst { animation-name: fb-burst; animation-timing-function: ease-out; animation-iteration-count: infinite; }
+@keyframes fb-burst { 0%, 11% { transform: scale(.15); opacity: 0; } 13% { opacity: 1; } 30% { transform: scale(1); opacity: .9; } 44% { transform: scale(1.12); opacity: 0; } 100% { transform: scale(1.12); opacity: 0; } }
+
+/* ---------- Diwali: diya flame flicker ---------- */
+.fb-flame { animation: fb-flame 1.6s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+@keyframes fb-flame { 0% { transform: scale(.92, .96) rotate(-2deg); opacity: .82; } 40% { transform: scale(1.04, 1.08) rotate(1.5deg); opacity: 1; } 100% { transform: scale(.97, 1) rotate(-1deg); opacity: .88; } }
+
+/* ---------- Christmas: snow, sleigh, lights ---------- */
+.fb-snow { animation-name: fb-snow; animation-timing-function: linear; animation-iteration-count: infinite; }
+@keyframes fb-snow { 0% { transform: translate3d(0, -14px, 0); opacity: 0; } 12% { opacity: var(--o, .9); } 85% { opacity: var(--o, .9); } 100% { transform: translate3d(var(--dx, 16px), 112px, 0); opacity: 0; } }
+.fb-sleigh-track { animation: fb-sleigh 24s cubic-bezier(.45,.05,.55,.95) infinite; animation-delay: 2s; }
+@keyframes fb-sleigh { 0% { transform: translate3d(-20%, 6px, 0); opacity: 0; } 2% { opacity: 1; } 18% { transform: translate3d(48%, -2px, 0); } 36% { transform: translate3d(112%, 4px, 0); opacity: 1; } 37%, 100% { transform: translate3d(112%, 4px, 0); opacity: 0; } }
+.fb-sleigh-bob { animation: fb-bob 1.8s ease-in-out infinite alternate; }
+@keyframes fb-bob { from { transform: translate3d(0, -1.5px, 0); } to { transform: translate3d(0, 1.5px, 0); } }
+
+/* ---------- New Year: light sweep behind the offer ---------- */
+.fb-sweep { animation: fb-sweep 8s ease-in-out infinite; }
+@keyframes fb-sweep { 0%, 10% { transform: translate3d(-120%, 0, 0); opacity: 0; } 30% { opacity: .5; } 60% { opacity: .45; } 78%, 100% { transform: translate3d(240%, 0, 0); opacity: 0; } }
+
+/* ---------- Holi: powder clouds + colour movement ---------- */
+.fb-cloud { animation-name: fb-cloud; animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-direction: alternate; }
+@keyframes fb-cloud { from { transform: translate3d(0, 0, 0) scale(.9); opacity: var(--lo, .35); } to { transform: translate3d(var(--dx, 18px), var(--dy, -8px), 0) scale(1.15); opacity: var(--hi, .65); } }
+.fb-puff { animation-name: fb-puff; animation-timing-function: ease-out; animation-iteration-count: infinite; }
+@keyframes fb-puff { 0% { transform: translate3d(0, 10px, 0) scale(.3); opacity: 0; } 30% { opacity: var(--o, .7); } 100% { transform: translate3d(var(--dx, 22px), -26px, 0) scale(1.6); opacity: 0; } }
+
+/* ---------- Makar Sankranti: kite + sun ---------- */
+.fb-kite { animation: fb-kite 5.5s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+@keyframes fb-kite { 0% { transform: translate3d(0, 0, 0) rotate(-7deg); } 50% { transform: translate3d(6px, -4px, 0) rotate(4deg); } 100% { transform: translate3d(-4px, -7px, 0) rotate(-3deg); } }
+.fb-kite-2 { animation-duration: 7s; animation-delay: -2s; }
+.fb-rays { animation: fb-rays 40s linear infinite; }
+@keyframes fb-rays { to { transform: rotate(360deg); } }
+
+/* L5 — CTA: sheen every few seconds + hover / tap */
+.fb-cta { transition: transform .2s ease-out, background-color .2s ease-out, box-shadow .2s ease-out; }
+.fb-root:hover .fb-cta, .fb-cta:hover { transform: scale(1.04); box-shadow: 0 4px 14px rgba(0,0,0,.28); }
+.fb-root:active .fb-cta { transform: scale(.96); }
+.fb-cta-arrow { transition: transform .2s ease-out; }
+.fb-root:hover .fb-cta-arrow { transform: translateX(2px); }
+.fb-cta-sheen { animation: fb-cta-sheen 5s ease-in-out infinite; animation-delay: 1.5s; }
+@keyframes fb-cta-sheen { 0%, 70% { transform: translate3d(-130%, 0, 0) skewX(-20deg); } 100% { transform: translate3d(330%, 0, 0) skewX(-20deg); } }
+
+/* L4 — promo text entrance (once) */
+.fb-copy { animation: fb-copy-in .6s ease-out both; }
+@keyframes fb-copy-in { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: none; } }
+
+/* ---------- Static fallback: reduced motion, or admin "static" preview ---------- */
+.fb-root[data-motion="static"] .fb-anim,
+.fb-root[data-motion="static"] .fb-art,
+.fb-root[data-motion="static"] .fb-copy,
+.fb-root[data-motion="static"] .fb-ends,
+.fb-root[data-motion="static"] .fb-cta-sheen { animation: none !important; }
+.fb-root[data-motion="static"] .fb-transient,
+.fb-root[data-motion="static"] .fb-cta-sheen { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fb-root .fb-anim, .fb-root .fb-art, .fb-root .fb-copy, .fb-root .fb-ends, .fb-root .fb-cta-sheen { animation: none !important; }
+  .fb-root .fb-transient, .fb-root .fb-cta-sheen { display: none; }
+  .fb-root .fb-cta, .fb-root:hover .fb-cta { transition: none; transform: none; }
+}

@@ -1,0 +1,28 @@
+[Unit]
+Description=AaharNest API (FastAPI / Uvicorn)
+After=network-online.target mongod.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aaharnest
+Group=aaharnest
+WorkingDirectory=/home/aaharnest/app/backend
+EnvironmentFile=/home/aaharnest/app/backend/.env
+# Single worker: the image-processing queue workers and debounced SEO sync live in-process.
+ExecStart=/home/aaharnest/app/backend/.venv/bin/uvicorn server:app --host 127.0.0.1 --port 8001 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header --log-level info
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/aaharnest /home/aaharnest/app/backend/assets/media /home/aaharnest/app/backend
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

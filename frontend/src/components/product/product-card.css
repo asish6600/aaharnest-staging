@@ -1,0 +1,30 @@
+/* AaharNest ProductCard — shared micro-interactions (transform/opacity only). */
+/* <picture> is inline with auto height, so the img's h-full had nothing to fill — make it fill the media box. */
+.pc-media > picture { display: block; width: 100%; height: 100%; }
+.pc-img { transition: transform .6s cubic-bezier(.2,.7,.2,1); }
+@media (hover: hover) { .pc:hover .pc-img { transform: scale(1.06); } }
+.pc:active .pc-img { transform: scale(1.03); }
+
+.pc-heart-pop { animation: pc-heart .42s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes pc-heart { 0% { transform: scale(.7); } 55% { transform: scale(1.25); } 100% { transform: scale(1); } }
+
+.pc-coins { position: relative; overflow: hidden; }
+.pc-coins::after { content: ""; position: absolute; inset: 0; width: 40%; transform: translateX(-160%) skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); pointer-events: none; }
+@media (hover: hover) { .pc:hover .pc-coins::after { transition: transform .9s ease-out; transform: translateX(320%) skewX(-20deg); } }
+
+.pc-cta { transition: transform .18s ease-out, box-shadow .25s ease-out, filter .25s ease-out; background-size: 140% 100%; background-position: 0% 50%; }
+@media (hover: hover) { .pc-cta:hover:not(:disabled) { box-shadow: 0 8px 20px -8px rgba(0,168,107,.65); background-position: 100% 50%; } }
+.pc-cta:active:not(:disabled) { transform: scale(.97); }
+.pc-pop { animation: pc-pop .35s ease-out both; }
+@keyframes pc-pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+.pc-step { transition: transform .15s ease-out, background-color .2s ease-out; }
+.pc-step:active:not(:disabled) { transform: scale(.88); }
+.pc-qty { animation: pc-pop .25s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pc, .pc-img, .pc-cta, .pc-step { transition: none !important; }
+  .pc:hover .pc-img, .pc:active .pc-img { transform: none; }
+  .pc-heart-pop, .pc-pop, .pc-qty { animation: none !important; }
+  .pc-coins::after { display: none; }
+}

@@ -1,0 +1,30 @@
+{
+  "summary": "Iteration 7 tested Switch-to-COD, the payment reminder and cron auth, plus regression. Stubbed lifecycle (razorpay_flow_check.py): 38/38 passed. Backend pytest: 23 passed, 1 skipped (24 tests). That is 9 tests in the new test_switch_to_cod.py plus 15 in test_razorpay_public.py. The skipped test is the COD blocked-PIN case, because app_config 'serviceability' does not exist in preview. Switch-to-COD API results: 200 'switched' with status PLACED, payment_method cod, payment_status PENDING, total unchanged, payment_expires_at removed and switched_to_cod_at set. A second call returns 409. A COD/PLACED order returns 409. A paid order returns 409 'already paid'. An expired pending order is auto-cancelled and returns 409. Unauthenticated returns 401. Another user's order returns 404 and is left unchanged. A missing CSRF token is rejected. POST /api/cron/payments-expire without a bearer token returns 401. UI on /en/order/<pending>: payment-retry/switch-cod/cancel buttons are visible. Switch opens cod-switch-confirm with the same total (Rs 249) and hides the switch button. Keep online payment closes the box. Confirm shows the 'Order Successfully Placed' view with 'Cash on Delivery' and a toast, and this survives a reload. ?action=cod opens the confirm box directly. Legacy /en/admin redirects to /studio/login. COD checkout regression passed (test_cod_order). The tests used temp TEST_ customers on @qa.aaharnest.com rather than the owner account, so no invoice email reached the owner. All inserted orders and users were deleted.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "payment reminder email copy", "issue": "The cron runs every 5 minutes and the reminder window is (now, now+10m], so a reminder can go out with only 5-10 minutes left. The text 'holding your items for about 10 more minutes' can overstate the time left. Use the actual expiry time, or say 'a few minutes'."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RequireAuth (components/RequireAuth.jsx)", "issue": "The redirect to /auth?next= keeps only location.pathname and drops location.search. A logged-out customer who clicks the email's 'Switch to Cash on Delivery' link (/en/order/<n>?action=cod) loses ?action=cod after login, so the confirm box does not open automatically. They can still tap the Switch button. Fix: use encodeURIComponent(location.pathname + location.search). Check that Auth.jsx's next handling keeps the query string.", "selector": "[data-testid='cod-switch-confirm']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_switch_to_cod.py", "/app/backend/tests/test_razorpay_public.py", "/app/backend/tests/razorpay_flow_check.py", "/app/backend/tests/iter7_seed_ui.py", "/app/test_reports/pytest/iter7.xml"],
+  "action_items": [
+    "RequireAuth: include location.search in the ?next= redirect so email deep links (?action=cod) survive login",
+    "Optional: change the reminder email wording to fit the 5-10 minute window, or show the actual expiry time"
+  ],
+  "critical_code_review_comments": [
+    "OrderConfirmation.jsx useEffect: the clearTimeout cleanup is returned from inside a .then(), so it never runs. The 4s re-fetch is not cancelled on unmount (it is guarded by 'stop', so the impact is low). This is pre-existing.",
+    "?action=cod stays in the URL after the switch. This is harmless because the page then renders the confirmation view.",
+    "index.js: the www to apex redirect calls location.replace but still renders the app once. Consider returning early.",
+    "switch_to_cod and expire_stale both run the gateway payments lookup. _gateway_paid could be reused inside expire_stale (DRY)."
+  ],
+  "updated_files": ["/app/backend/tests/test_switch_to_cod.py", "/app/backend/tests/iter7_seed_ui.py"],
+  "success_rate": {"backend": "100% (23/23 executed, 1 skipped)", "frontend": "100%"},
+  "seed_data_creation": "Temp TEST customers (test_cod.*, test_codui.*@qa.aaharnest.com) and their PENDING_PAYMENT orders were inserted in Mongo and then deleted by id/order_number. For the fake expired order, the stock that the auto-release restored was decremented back.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use tests/iter7_seed_ui.py seed|clean to create a TEST customer with 2 pending orders (login via page.request: /api/csrf, then /api/auth/login with the X-CSRF-Token from the an_csrf cookie). The blocked-PIN COD switch test skips until app_config.serviceability.blocked_prefixes exists. The reminder email is only exercised in the stubbed razorpay_flow_check.py."
+}

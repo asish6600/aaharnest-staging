@@ -1,0 +1,8 @@
+# Development / test tools — NOT needed on the production VPS.
+-r requirements.txt
+pytest>=8.0.0
+pytest-xdist>=3.6.0
+pytest-asyncio>=0.23
+black>=24.1.1
+isort>=5.13.2
+flake8>=7.0.0

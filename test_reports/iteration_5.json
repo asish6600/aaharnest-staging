@@ -1,0 +1,47 @@
+{
+  "summary": "Tested the Razorpay Standard Checkout integration (keys absent in preview) and checked that COD still works. Stubbed lifecycle check backend/tests/razorpay_flow_check.py: 29/29 passed. New public-URL pytest tests/test_razorpay_public.py: 10/11 passed. Confirmed over the public URL: payments/config returns disabled; an online order returns 400; COD works; the webhook returns 400 for a bad or missing signature; verify returns 401 without auth and 400 for missing fields; a pending order auto-cancels on read once its hold has expired; customer cancel returns stock; the Studio shipment guard and SHIPPED status both return 409 and CANCELLED releases the order; refunds are blocked for unpaid online orders. UI: checkout shows only COD (payment-cod checked, payment-online-unavailable text, button 'Place Order (COD)'); a COD order reached the confirmation page with 'Cash on Delivery' and the invoice panel; Account > Orders shows 'Awaiting Payment' and the order-pay link; the PaymentPending page Cancel changes it to 'Order Cancelled'; the Studio razorpay block shows; SHIPPED shows a 409 toast; CANCELLED works. No mic, voice or speech UI anywhere. One real bug: Retry Payment returns HTTP 500 (TypeError) when keys are absent, and the toast reads 'Request failed with status code 500'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/payments/razorpay/order", "issue": "Returns 500 when Razorpay keys are absent and the order already has a razorpay_order_id. checkout_payload() calls keys()[0] on None, so it raises TypeError: 'NoneType' object is not subscriptable (seen in backend.err.log). The UI toast then reads 'Request failed with status code 500'. Fix: in retry_gateway_order, check payments.keys() first and raise 400 'Online payment is not available right now...' (also guard checkout_payload). The same thing happens if keys are removed or rotated while orders are pending."},
+      {"endpoint": "GET /api/orders/{n}/invoice", "issue": "Returns a 200 PDF tax invoice for a PENDING_PAYMENT (unpaid) online order and for unpaid-cancelled ones. Studio 'Download invoice' is also shown for them. A tax invoice should only exist once the order is paid (or for COD, once placed)."},
+      {"endpoint": "studio_ops._razorpay_keys (refunds)", "issue": "Duplicates payments.keys() but skips the rzp_test_/RAZORPAY_ALLOW_LIVE guard. Refunds would call the live API with a live key even though checkout refuses it. Reuse payments.keys()."},
+      {"endpoint": "POST /api/studio/webhooks/razorpay", "issue": "Dedupe is check-then-insert (find_one at the start, insert at the end), so two concurrent deliveries of the same event can both process. Payments are safe because mark_paid is atomic, but the refund webhook path (_on_refund_completed) could run twice. Insert the event marker first (catch DuplicateKey → 'duplicate')."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Account > My Orders row", "issue": "The payment label is hardcoded 'COD · {eta}' for every order, so Razorpay orders (pending or paid) also show 'COD'.", "selector": "pages/Account.jsx line ~195", "priority": "MEDIUM"},
+      {"component": "Account > My Orders row", "issue": "The Invoice button shows for PENDING_PAYMENT and unpaid-cancelled online orders.", "selector": "[data-testid^=order-invoice-]", "priority": "LOW"},
+      {"component": "PaymentPending retry", "issue": "With keys absent the toast shows the raw axios text 'Request failed with status code 500' (caused by the backend 500 above).", "selector": "[data-testid=payment-retry-btn]", "priority": "LOW"},
+      {"component": "Studio order status ConfirmDialog", "issue": "After the API fails (for example 409 on SHIPPED) the confirm dialog stays open, because setConfirm(false) only runs on success. Its overlay then blocks the status select until the user closes it.", "selector": "[data-testid=order-status-confirm]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Account > My Orders", "issues": ["The 'Complete payment' link for a PENDING_PAYMENT order only appears after expanding 'Track order' on desktop. Consider showing it inline on the row, since the 30-minute hold makes it urgent."]},
+      {"screen": "Studio Orders", "issues": ["The status filter pills have no 'Pending payment' option, so staff can't filter orders awaiting payment."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/razorpay_flow_check.py", "/app/backend/tests/test_razorpay_public.py", "/app/test_reports/pytest/razorpay_public.xml"],
+  "action_items": [
+    "Fix the 500 in POST /api/payments/razorpay/order when keys are absent: return 400 with the 'Online payment is not available' message.",
+    "Replace the hardcoded 'COD' label in Account orders with the payment_method value (for example 'Online (Razorpay)').",
+    "Block or hide the tax invoice for unpaid online orders (both backend and UI).",
+    "Use payments.keys() in studio_ops refunds so live keys are refused consistently.",
+    "Make webhook dedupe atomic: insert the event id first.",
+    "Optional: close the Studio ConfirmDialog after an error, add a 'Pending payment' filter, and strengthen the 'coins pending recorded' check in razorpay_flow_check.py, which asserts pend >= 0 and so always passes."
+  ],
+  "critical_code_review_comments": [
+    "razorpay_flow_check.py: the 'coins pending recorded after payment' check is a tautology (pend >= 0). Assert pend > 0 for a product that earns coins. The other assertions are sound: they cover signature, idempotency, webhook dedupe, amount mismatch, expiry, late payment marked needs_refund, reconcile, minimum paise, live-key refusal and stock restore.",
+    "checkout_payload() assumes keys() is not None. Every caller should check this first.",
+    "mark_paid and release_unpaid use atomic find_one_and_update with status and payment_status guards, so the paid-vs-expiry race is handled correctly.",
+    "create_order inserts the order before decrementing stock (existing behaviour). Concurrent orders could oversell; this is unchanged by the PR."
+  ],
+  "updated_files": ["/app/backend/tests/test_razorpay_public.py"],
+  "success_rate": {"backend": "97% (39/40 across both suites)", "frontend": "95% (every requested flow works; the only failure is the 500 toast on retry)"},
+  "seed_data_creation": "Temporary customers test_rzp.*@qa.aaharnest.com and rzp.qa.*@qa.aaharnest.com were created and deleted by the scripts. For the owner account (asishs@2pirad.com): 1 COD order placed through the UI (AN261104962599) and 2 orders inserted directly (AN2611049TQA01/02, PENDING_PAYMENT). All 3 orders, the coin ledger entry and the checkout-saved address (Checkout always sends save_address:true) were deleted afterwards, and stock for organic-ragi-whole was restored to 76 / sales_count 177. Invoice and status emails for the COD order were already sent to the owner address.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python tests/razorpay_flow_check.py (stubbed gateway, 29 checks) and pytest tests/test_razorpay_public.py -n 0 (public URL, inserts PENDING_PAYMENT orders in Mongo for a temp user and cleans them up). The QA order-manager TOTP can't be replayed within 30s; wait for the next window. The customer login is email-first: auth-email-input → auth-continue-btn → auth-password-input → auth-login-btn. The order-pay-<n> link only renders after clicking track-order-<n> on desktop. Real Razorpay keys are not configured, so the modal can't be tested.",
+  "rca of the issue": "Retry 500: retry_gateway_order skips create_gateway_order (which would raise a clean 400 through _rzp) when razorpay_order_id already exists, then calls checkout_payload(), which runs keys()[0] with keys() == None and raises TypeError → 500. Reproduce: insert a PENDING_PAYMENT order with razorpay_order_id set while keys are absent, then POST /api/payments/razorpay/order. Fix: add 'if not payments.keys(): raise HTTPException(400, ...)' at the top of retry_gateway_order."
+}

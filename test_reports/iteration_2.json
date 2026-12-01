@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the AI batch drafts (mustard-oil/millet guides and Odia translations of the top 20 products) end to end, using the backend API and the Studio and storefront UI. Everything requested works. Backend: the new pytest file passed 15/15 and the growth_ai_smoke regression (RUN_AI=0) passed 25/25. UI: the batch panel shows 6 prefilled topics, language defaults to Odia, 20 products all marked 'Draft waiting' with 0 pre-checked, so the translations button is disabled ('Draft 0 Odia translations'). Ticking a product enables it and unticking disables it again. The 'Draft these articles' button is enabled; I did NOT click it (no AI calls made). The type filter works: Translation shows 20 cards with name/description/back-translation fields and the reviewer warning; Article draft shows 6 cards with title/summary/products/sections editors, and 5 of them are flagged with the 'sourced from organic farms' context. Approving a flagged article unedited shows the error toast 'Remove unverified claims before approving: organic claim (\"organic\")' and the card stays PENDING. Approving 'How to Store Millets, Flours and Cold-Pressed Oils at Home' created a DRAFT article; GET /api/articles/<slug> returned 404 and the public list did not include it. After I published it in Recipes & Articles, /en/articles/<slug> rendered the article (21 sections) with the 'Products in this guide' block: 8 real product cards linking to /en/product/..., and clicking one opens the product page. Approving the Odia cold-pressed-mustard-oil translation made the Languages tab show Live for the Odia column, and the batch row showed Live with a disabled checkbox. /or/product/cold-pressed-mustard-oil showed the Odia name as H1/title and the Odia description; canonical was /or/...; hreflang was en, or and x-default; the sitemap contained /or/product/cold-pressed-mustard-oil. /or/product/organic-moong-dal canonicalises to /en/. Cleanup: article set back to DRAFT (public 404, removed from sitemap, content kept); translation deleted via DELETE /api/studio/seo/translations/cold-pressed-mustard-oil/or (sitemap no longer has the /or/ URL; preset shows translated=false).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/articles/{slug}", "issue": "The product cards for an article come straight from the database without going through present_product(). So they are missing out_of_stock, regular_price, discount and deal. Products the admin has forced out of stock, and active deal prices, will show wrongly in 'Products in this guide'. The recipe endpoint does use present_product. Fix: products = [present_product(found[s]) for s in ...]."},
+      {"endpoint": "seo_growth.check_claims context", "issue": "Flag context text still contains JSON leftovers, e.g. '...packed in India. , type...'. The cleanup regex misses the ', type' that remains after quotes are stripped. Cosmetic only."},
+      {"endpoint": "GET /api/studio/seo/ai/presets (top_products)", "issue": "Products are collapsed by name, so only one pack size gets a translation (e.g. cold-pressed-mustard-oil 1 L). The 500 ml and 2 L variants (cold-pressed-mustard-oil-500ml, -2l) stay English-only. Selecting another pack size on the Odia page goes to a page that canonicalises to /en/. Consider copying an approved translation to sibling variants."},
+      {"endpoint": "DELETE /api/studio/seo/translations/{slug}/{lang}", "issue": "Leaves an empty i18n: {} object on the product. Harmless."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Publish an AI article from Recipes & Articles", "issue": "The Studio article editor has no view or editor for the AI article's structured sections: Body is empty and Preview shows only title and summary. The reviewer publishing it cannot see the content they are publishing. Publishing works and the sections are kept.", "affected_selectors": ["piece-body-input", "piece-preview"]},
+      {"flow": "Approve article draft", "issue": "The success toast only says 'Approved and applied'. It gives no slug or link to the new DRAFT article in Recipes & Articles.", "affected_selectors": ["ai-approve-<id>"]}
+    ],
+    "design_issues": [
+      {"screen": "AI Assistant suggestion cards", "issues": ["The sonner error toast (bottom-right) briefly covers the Reject/Approve buttons of the card being approved", "The PENDING/APPROVED counts ignore the type filter (they show 26 while only 6 article cards are listed)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_growth_ai_batch.py", "/app/backend/tests/growth_ai_batch_cleanup.py", "/app/backend/tests/growth_ai_smoke.py", "/app/test_reports/pytest/pytest_ai_batch.xml"],
+  "action_items": [
+    "Wrap the article products in GET /api/articles/{slug} with present_product() so stock, deal and discount are correct",
+    "Show AI article sections (read-only or editable) in the Studio Recipes & Articles editor and preview before publishing",
+    "Optional: clean the ', type' leftovers from the flag context; show the draft article slug or link after approval; consider applying a reviewed translation to sibling pack-size variants"
+  ],
+  "critical_code_review_comments": [
+    "routes.get_article: products are not passed through present_product (inconsistent with get_recipe)",
+    "studio_ops PieceIn defaults summary/image/body to empty strings and update_piece only drops None values. A PUT that omits fields therefore blanks them. The UI always sends them, but API clients must send null to keep existing values. Consider exclude_unset.",
+    "Batch topics: the frontend does not stop more than 10 lines; the backend returns a 422 Pydantic error rather than a friendly 400 message",
+    "There is no DELETE endpoint for articles; AI-approved drafts can only be left as DRAFT, not removed"
+  ],
+  "updated_files": ["/app/backend/tests/test_growth_ai_batch.py", "/app/backend/tests/growth_ai_batch_cleanup.py"],
+  "success_rate": {"backend": "100% (15/15 new + 25/25 smoke)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "No seed data. State changes, all through the requested flows: suggestion 133fa558 (store-millets article) is now APPROVED, and its article 'how-to-store-millets-flours-and-cold-pressed-oils-at-home' exists as DRAFT (no article delete endpoint). Suggestion 15622793 (cold-pressed-mustard-oil Odia) is APPROVED, but the translation was deleted, so i18n.or is gone. The 5 flagged articles and the other 19 Odia drafts remain PENDING.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_growth_ai_batch.py -n 1 (non-destructive). Studio Playwright login: fill studio-login-email and input[type=password], click studio-login-submit, click the first [data-testid^=studio-mfa-otp], type the pyotp code; nav /studio/growth-seo, then seo-tab-ai. Do not click ai-batch-articles or ai-batch-translations (AI credits). The store-millets article is already approved (DRAFT) and the mustard-oil Odia suggestion is APPROVED, so neither can be re-approved; pick another pending translation if you need to retest, then clean up with DELETE /api/studio/seo/translations/<slug>/or. The sitemap uses a configured site URL host (0465f4fa-...preview), not the current preview host."
+}
