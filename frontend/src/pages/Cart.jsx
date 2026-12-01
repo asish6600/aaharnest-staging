@@ -28,7 +28,7 @@ export default function Cart() {
         <div className="space-y-3" data-testid="cart-items">
           {cart.items.map((it) => (
             <div key={it.slug} className="flex gap-4 rounded-2xl border border-sage/30 bg-white p-4">
-              <img src={it.image} alt={it.name} className="h-24 w-24 rounded-xl object-cover" />
+              <img src={it.image} alt={it.name} loading="lazy" decoding="async" className="h-24 w-24 rounded-xl object-cover" />
               <div className="flex flex-1 flex-col">
                 <div className="flex justify-between">
                   <div>{it.custom_combo ? <span className="font-600 text-charcoal">{it.name}</span> : <LangLink to={`/product/${it.slug}`} className="font-600 text-charcoal hover:text-forest">{it.name}</LangLink>}<p className="text-xs text-charcoal/55">{it.pack_size}{it.combo_discount_pct ? ` · ${it.combo_discount_pct}% bundle discount` : ""}</p>

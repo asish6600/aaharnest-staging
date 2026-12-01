@@ -95,7 +95,7 @@ function Group({ label, children }) {
 function Row({ onClick, img, title, sub, meta, testid }) {
   return (
     <button onClick={onClick} data-testid={testid} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-white active:bg-white">
-      <img src={img} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+      <img src={img} alt="" loading="lazy" decoding="async" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-600 text-[#203B2C]">{title}</span>
         {sub && <span className="block truncate text-[12px] text-[#637465]">{sub}</span>}

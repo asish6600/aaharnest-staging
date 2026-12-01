@@ -208,6 +208,13 @@ Use `--from-dir <folder>` instead if you have a file export. The script skips ob
 ```
 The same script turns absolute `https://*.preview.emergentagent.com/api/files/...` URLs into relative `/api/files/...` URLs.
 
+**AaharNest branded product photography (one unique photo per product/SKU, 112 total).** The source photos ship in `backend/assets/brand_photos/<product-id>.webp`. Run this after the database restore and the URL migration. It builds the AVIF/WebP/JPEG square and landscape derivatives into your configured storage, checks that each file reads back, publishes the photos in Studio → Images (slot 0), and repoints category tiles and campaign banners. Old images stay in `legacy_images` / `legacy_image_refs` and on disk. The script is idempotent:
+```bash
+.venv/bin/python scripts/import_brand_photos.py import     # writes memory/product_image_mapping.md
+.venv/bin/python scripts/import_brand_photos.py rollback   # restores every previous image if ever needed
+```
+If your restored database came from this preview after the import, the photos are already published. In that case, copy the `aaharnest/img/` and `aaharnest/private/originals/` storage folders across, or simply run `import` again.
+
 ## 10. Backups and recovery
 
 - `deploy/backup/backup.sh` runs nightly via cron. It saves `mongodump` (gzip), `storage.tar.gz` and a copy of `.env` into `/var/backups/aaharnest/<timestamp>` and keeps 14 days.

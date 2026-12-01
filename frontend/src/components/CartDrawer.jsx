@@ -33,7 +33,7 @@ export function CartDrawer() {
             <div className="flex-1 space-y-3 overflow-y-auto py-4">
               {cart.items.map((it) => (
                 <div key={it.slug} className="flex gap-3 rounded-xl border border-sage/30 bg-white p-3" data-testid={`cart-line-${it.slug}`}>
-                  <img src={it.image} alt={it.name} className="h-16 w-16 rounded-lg object-cover" />
+                  <img src={it.image} alt={it.name} loading="lazy" decoding="async" className="h-16 w-16 rounded-lg object-cover" />
                   <div className="flex-1">
                     <p className="font-600 text-charcoal">{it.name}</p>
                     <p className="text-xs text-charcoal/60">{it.pack_size}{it.combo_discount_pct ? ` · ${it.combo_discount_pct}% bundle discount` : ""}</p>
