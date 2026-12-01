@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ShieldCheck, FileText, HandHeart, Truck, Clock, Boxes, Wheat, Leaf, PackageCheck, Lock } from "lucide-react";
 import api, { inr } from "@/lib/api";
 import { LangLink } from "@/components/LangLink";
-import { useI18n } from "@/lib/i18n";
 import { MobileProductCard } from "@/components/mobile/MobileProductCard";
-import { CAT_ART } from "@/components/mobile/links";
 import { recentSlugs } from "@/lib/recent";
 import { HomeFestivalBanner } from "@/components/festival/FestivalBanner";
 
@@ -34,8 +32,7 @@ function SectionHead({ title, to, link = "View all", testid }) {
 /* The mobile homepage (< md). Rendered instead of — not on top of — the desktop
    homepage, so none of the old landing sections reach a phone. */
 export function MobileHome() {
-  const { catName } = useI18n();
-  const [d, setD] = useState({ cats: [], popular: null, combos: [], recipes: [], articles: [] });
+  const [d, setD] = useState({ deals: [], popular: null, combos: [], recipes: [], articles: [] });
   const [recent, setRecent] = useState([]);
 
   useEffect(() => {
@@ -45,20 +42,14 @@ export function MobileHome() {
 
   useEffect(() => {
     Promise.all([
-      api.get("/categories"), api.get("/products?bestseller=true&limit=6"), api.get("/products?combo=true&limit=4"),
+      api.get("/products?todays_deal=true"), api.get("/products?bestseller=true&limit=6"), api.get("/products?combo=true&limit=4"),
       api.get("/recipes/preview"), api.get("/articles"),
-    ]).then(([c, f, cb, r, a]) => setD({
-      cats: c.data.categories || [], popular: f.data.products || [], combos: cb.data.products || [],
+    ]).then(([dl, f, cb, r, a]) => setD({
+      deals: (dl.data.products || []).slice(0, 8), popular: f.data.products || [], combos: cb.data.products || [],
       recipes: (r.data.recipes || []).slice(0, 2), articles: (a.data.articles || []).slice(0, 2),
     })).catch(() => setD((x) => ({ ...x, popular: [] })));
   }, []);
 
-  const byslug = Object.fromEntries(d.cats.map((c) => [c.slug, c]));
-  const tiles = [
-    ...["organic-millets-grains", "organic-pulses-dals", "organic-spices", "cold-pressed-oils", "organic-flours"]
-      .filter((s) => byslug[s]).map((s) => ({ key: s, name: catName(s, byslug[s].name).replace(/^Organic\s+/i, ""), to: `/categories/${s}`, img: CAT_ART[s] })),
-    { key: "rice", name: "Rice", to: "/shop?q=rice", img: "/images/m/cat_rice-320.webp" },
-  ];
 
   return (
     <div className="bg-[#F8F6EF] pb-6 font-sans text-[#203B2C]" data-testid="mobile-home">
@@ -106,19 +97,15 @@ export function MobileHome() {
         </section>
       )}
 
-      {/* 5 — CATEGORIES */}
-      <section className="mt-8" data-testid="mobile-categories">
-        <SectionHead title="Shop by Category" to="/categories" testid="mobile-categories-all" />
-        <div className="grid grid-cols-3 gap-2.5 px-4">
-          {tiles.map((c) => (
-            <LangLink key={c.key} to={c.to} data-testid={`mobile-category-${c.key}`}
-              className="group overflow-hidden rounded-2xl border border-[#E5E1D4] bg-white transition-transform duration-150 active:scale-[0.97]">
-              <span className="block aspect-square overflow-hidden bg-[#E9EDE4]"><img src={c.img} alt="" loading="lazy" className="h-full w-full object-cover" /></span>
-              <span className="block truncate px-2 py-2 text-center text-[12px] font-700 text-[#203B2C]">{c.name}</span>
-            </LangLink>
-          ))}
-        </div>
-      </section>
+      {/* 5 — TODAY'S DEALS (admin-selected, limited time) */}
+      {d.deals?.length > 0 && (
+        <section className="mt-8" data-testid="mobile-daily-deals">
+          <SectionHead title="Today's Deals" to="/daily-deals" link="See all" testid="mobile-daily-deals-all" />
+          <div className="flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {d.deals.map((p) => <div key={p.slug} className="w-[46%] shrink-0 snap-start min-[480px]:w-[31%]"><MobileProductCard p={p} /></div>)}
+          </div>
+        </section>
+      )}
 
       {/* 6 — POPULAR PRODUCTS */}
       <section className="mt-9" data-testid="mobile-popular">

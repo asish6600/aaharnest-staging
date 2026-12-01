@@ -1,0 +1,74 @@
+{
+  "summary": "Iteration 8 covered the 8-criterion acceptance matrix: back button removal, Today's Deals on home (desktop+mobile), Shop-by-Category removal, checkout saved-address list/selection, address labels+default at checkout, PIN autofill, no-duplicate-address on reuse, and ordering a Today's-Deal product. 7 browser checks + 4 new backend test files were added; existing legacy pytest suite was also run for context (many pre-existing failures unrelated to this briefing, not investigated further). 2 real bugs found: (1) POST /me/addresses (used by the Account 'Add address' page) rejects label 'Parents' with 400 even though the Account and Checkout UIs both offer a 'Parents' chip -- inconsistent with the /orders path which accepts it. (2) usePinAutofill.jsx caches the last resolved PIN in a ref that is never cleared when the form is reset (e.g. switching from the saved-address list back to 'Add a new address'); if the new PIN typed matches the PIN already resolved while a saved address was selected (e.g. TESTQ1's own 751002), the hook silently skips the lookup and city/state never fill, even though the hint text still (incorrectly) says 'filled'. The plain happy-path (fresh user, no saved addresses) passes fine, so this only bites returning customers reusing a PIN already seen in the same session -- a real, reproducible frontend bug. All TEST_qaaddr fixture data (addresses, cart, orders) verified restored to its original seeded state at the end.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/me/addresses (routes.py _validate_address)",
+        "issue": "Label validation only allows 'Home'/'Work'/'Other', rejecting 'Parents' with 400. The Account addresses page (address-label-parents chip) and Checkout's new-address form (checkout-label-parents chip) both offer 'Parents' as a selectable label, but only the /orders path (which doesn't call _validate_address) actually accepts it when saving a new address. Fix: add 'Parents' to the allowed label set in _validate_address."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "usePinAutofill.jsx",
+        "issue": "The hook's internal ref (last.current.pin) is not reset when the address form is cleared (e.g. Checkout's startNew()/backToList() reset `addr` to empty but the hook keeps its own last-resolved-PIN memo). If a saved address was selected first (its pincode triggers a lookup on mount) and the user then opens 'Add a new address' and types the SAME pincode, the effect's `pin === last.current.pin` guard short-circuits and never re-fetches or re-fills city/state -- yet the PinHint still shows the stale 'City and state filled from your PIN code' message. Reproduced on /en/checkout logged in as the TEST customer (TESTQ1's own PIN 751002) with a network log showing the hint flips to 'filled' before/without the city/state inputs ever being set. The same-session, fresh-form, non-colliding-PIN case works correctly.",
+        "selector": "[data-testid='checkout-pincode']",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_tscheck_pincode_autofill.py",
+    "/app/backend/tests/test_tscheck_deal_order_no_500.py",
+    "/app/backend/tests/test_tscheck_address_label_default.py",
+    "/app/backend/tests/test_tscheck_no_duplicate_address.py",
+    "/app/backend/tests/iter8_helpers.py",
+    "/app/.emergent/scripts/checks/back-button-removed-everywhere.mjs",
+    "/app/.emergent/scripts/checks/back-button-removed-authed-pages.mjs",
+    "/app/.emergent/scripts/checks/home-daily-deals-desktop-and-mobile.mjs",
+    "/app/.emergent/scripts/checks/home-daily-deals-public-preview.mjs",
+    "/app/.emergent/scripts/checks/shop-by-category-removed-from-landing.mjs",
+    "/app/.emergent/scripts/checks/checkout-saved-addresses-list.mjs",
+    "/app/.emergent/scripts/checks/checkout-address-labels-and-default-chips.mjs",
+    "/app/.emergent/scripts/checks/pin-autofill-city-state.mjs"
+  ],
+  "action_items": [
+    "Allow 'Parents' (and keep 'Other') in _validate_address's label check in routes.py so POST/PUT /me/addresses matches what the Account and Checkout UIs offer.",
+    "Reset or re-key usePinAutofill's internal ref/state when the address form is cleared (startNew/backToList in Checkout.jsx, and equivalently in Account.jsx), so re-typing a previously-resolved PIN on a fresh form still triggers the city/state fill and the hint doesn't show a stale 'filled' state."
+  ],
+  "critical_code_review_comments": [
+    "routes.py create_order()/_remember_address() does not call _validate_address, so label validation is inconsistent between the checkout-new-address path (via /orders) and the direct /me/addresses path (Account page, checkout Edit-save). Consider validating consistently in one place.",
+    "usePinAutofill.jsx: consider keying `last.current` off a combination of pin + a form 'instance' id/reset counter, or clearing the ref in the Checkout's startNew/backToList callbacks, to avoid the stale-cache behavior documented above."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_tscheck_pincode_autofill.py",
+    "/app/backend/tests/test_tscheck_deal_order_no_500.py",
+    "/app/backend/tests/test_tscheck_address_label_default.py",
+    "/app/backend/tests/test_tscheck_no_duplicate_address.py",
+    "/app/backend/tests/iter8_helpers.py"
+  ],
+  "success_rate": {"backend": "10/11 new tscheck tests passed (1 documents a real bug)", "frontend": "7/7 browser checks passed"},
+  "seed_data_creation": "All fixtures used tscheck_/tscheck- prefixed temp users and addresses created and deleted by their own ids inside each test/check. TEST_qaaddr (the briefing's seeded customer) was only read from and had its cart/TESTQ2 label edited transiently during the checkout-address-labels-and-default-chips browser check; both were explicitly reverted to the original seed state (cart cleared, TESTQ2 label set back to '') and verified via a direct DB read at the end of the iteration. No orders were created for TEST_qaaddr and none remain.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login rate limit is tight (8 attempts / 5 min per IP+email on POST /api/auth/login) -- when writing/rerunning multiple browser checks that log in as the same account back-to-back, space them out or you'll get 429s that look like broken auth. Legacy pytest suite (test_aaharnest.py, test_admin.py, test_shop_redesign.py, test_tscheck_voice_resolve.py, etc.) has ~34 failed/23 errored tests unrelated to this briefing's scope (category counts, admin auth, voice resolve, etc.) -- not investigated here since outside the 8-criterion matrix; worth a dedicated pass if in scope later.",
+  "checks": [
+    {"criterion": "Back button removed completely from the storefront (desktop+mobile, public pages)", "name": "back-button-removed-everywhere", "lane": "browser", "status": "passed", "evidence": "No [data-testid=back-button]/[back-nav]/'\u2190 Back' text on /en, /en/shop, /en/product/cold-pressed-sesame-oil, /en/cart at 1440px and 390px; browser back navigation still works."},
+    {"criterion": "Back button removed completely from the storefront (authed pages: checkout, account/addresses)", "name": "back-button-removed-authed-pages", "lane": "browser", "status": "passed", "evidence": "Logged in as TEST_qaaddr; /en/checkout and /en/account/addresses show no back-button/back-nav at 1440px and 390px."},
+    {"criterion": "Today's Deals section shows on the homepage (desktop AND mobile)", "name": "home-daily-deals-desktop-and-mobile", "lane": "browser", "status": "passed", "evidence": "desktop /en: home-daily-deals visible with 'Cold-Pressed Sesame Oil'; mobile 390px: mobile-daily-deals visible with the same product and mobile-daily-deals-all href=/en/daily-deals."},
+    {"criterion": "Today's Deals section shows on the homepage (public preview ingress)", "name": "home-daily-deals-public-preview", "lane": "browser", "status": "passed", "evidence": "Ran against https://aaharnest-selfhost--7hgtph46.preview.emergentagent.com/en: home-daily-deals (desktop) and mobile-daily-deals (390px) both visible."},
+    {"criterion": "Shop by Category section removed from the landing page", "name": "shop-by-category-removed-from-landing", "lane": "browser", "status": "passed", "evidence": "Desktop /en: category-strip visible, 0 matches for 'Shop by Category' text and home-all-categories; mobile 390px /en: mobile-home visible, 0 matches for mobile-categories and 'Shop by Category' text."},
+    {"criterion": "Checkout lists saved addresses for returning customers and lets them pick one", "name": "checkout-saved-addresses-list", "lane": "browser", "status": "passed", "evidence": "Logged in as TEST_qaaddr with 1 cart item: checkout-saved-addresses shows TESTQ1 (aria-checked=true, default) and TESTQ2; clicking checkout-address-option-TESTQ2 flips selection; checkout-add-new-address opens an empty form; checkout-use-saved-address returns to the list; checkout-manage-addresses href=/en/account/addresses."},
+    {"criterion": "Address nicknames and default can be set at checkout (UI chips + Work badge after edit)", "name": "checkout-address-labels-and-default-chips", "lane": "browser", "status": "passed", "evidence": "New-address form shows checkout-label-home/work/parents/other and checkout-make-default; editing TESTQ2 and choosing 'Work' then Save shows the 'Work' badge on the card; TESTQ2 reverted to label='' afterward and verified via GET /api/me/addresses."},
+    {"criterion": "Address nicknames and default can be set at checkout (order persists label 'Parents' + is_default, flips other addresses)", "name": "test_tscheck_address_label_default.py::test_parents_label_and_default_persist_via_order", "lane": "backend", "status": "passed", "evidence": "POST /api/orders (cod) with a new address label='Parents', is_default=true -> GET /api/me/addresses shows that address label='Parents', is_default=true; a second order with a different default address flips the first to is_default=false."},
+    {"criterion": "Address nicknames: Account page should also accept 'Parents' (UI offers it) -- found inconsistency", "name": "test_tscheck_address_label_default.py::test_account_page_add_address_rejects_parents_label_bug", "lane": "backend", "status": "failed", "evidence": "POST /api/me/addresses with label='Parents' -> 400 {\"detail\":\"Label must be Home, Work or Other.\"} while the Account/Checkout UIs both expose a 'Parents' chip."},
+    {"criterion": "PIN autofill fills city and state (checkout + account addresses, no-overwrite, API validation)", "name": "pin-autofill-city-state", "lane": "browser", "status": "passed", "evidence": "Fresh tscheck_ user (no saved addresses): typing 751002 in checkout-pincode fills checkout-city='Bhubaneswar'/checkout-state='Odisha' + checkout-pin-hint; typing a different pincode after manually setting city does not overwrite the typed city; same autofill behavior confirmed on /en/account/addresses add-address form (address-pincode -> address-city/address-state + address-pin-hint)."},
+    {"criterion": "PIN autofill API: GET /api/pincode/{pin} found/city/state + 400 on malformed PIN", "name": "test_tscheck_pincode_autofill.py", "lane": "backend", "status": "passed", "evidence": "GET /api/pincode/110001 -> 200 {found:true, state:'Delhi'}; GET /api/pincode/751002 -> 200 {found:true, state:'Odisha'}; GET /api/pincode/12ab -> 400."},
+    {"criterion": "No duplicate addresses when reusing a saved address", "name": "test_tscheck_no_duplicate_address.py", "lane": "backend", "status": "passed", "evidence": "First COD order with a new tscheck- address creates 1 row in /api/me/addresses; placing a second COD order with the identical, unchanged address keeps the count at 1 and the same address id (matched/updated, not duplicated)."},
+    {"criterion": "Ordering a 'Today Only' deal product works (previous 500 bug)", "name": "test_tscheck_deal_order_no_500.py", "lane": "backend", "status": "passed", "evidence": "cold-pressed-sesame-oil confirmed is_todays_deal=true, deal_stock=null; POST /api/orders (cod) with it in cart -> 200, order status PLACED, no 500; stock/sales_count restored after."}
+  ]
+}

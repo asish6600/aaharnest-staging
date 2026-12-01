@@ -1239,19 +1239,64 @@ def _addr_key(a: dict) -> tuple:
     return tuple(norm(a.get(k)) for k in ("full_name", "mobile", "address", "apartment", "pincode"))
 
 
+ADDRESS_LABELS = ("Home", "Work", "Parents", "Other")
+
+
 async def _remember_address(user_id: str, address) -> None:
     """Save the order's delivery address for next time — reusing an identical saved
     address (and marking it last used) instead of creating duplicates."""
     data = address.model_dump()
-    data.pop("is_default", None)
+    make_default = bool(data.pop("is_default", None))
+    if (data.get("label") or "").strip() not in ADDRESS_LABELS:
+        data.pop("label", None)  # blank/unknown → keep the existing nickname (same rule as /me/addresses)
     key = _addr_key(data)
     existing = await db.addresses.find({"user_id": user_id}, {"_id": 0}).to_list(50)
     match = next((a for a in existing if _addr_key(a) == key), None)
+    if make_default and existing:
+        await db.addresses.update_many({"user_id": user_id}, {"$set": {"is_default": False}})
     if match:
-        await db.addresses.update_one({"id": match["id"], "user_id": user_id}, {"$set": {**data, "last_used_at": now_iso()}})
+        await db.addresses.update_one({"id": match["id"], "user_id": user_id},
+                                      {"$set": {**data, "last_used_at": now_iso(), **({"is_default": True} if make_default else {})}})
     else:
-        await db.addresses.insert_one({"id": str(uuid.uuid4()), "user_id": user_id, **data, "is_default": not existing,
+        await db.addresses.insert_one({"id": str(uuid.uuid4()), "user_id": user_id, **data, "is_default": make_default or not existing,
                                        "created_at": now_iso(), "last_used_at": now_iso()})
+
+
+_PIN_CACHE: dict = {}
+
+
+def _state_name(s: str) -> str:
+    s = re.sub(r"\band\b", "&", (s or "").strip())
+    return {"Delhi": "Delhi", "Jammu & Kashmir": "Jammu & Kashmir"}.get(s, s)
+
+
+@router.get("/pincode/{pin}")
+async def pincode_lookup(pin: str, request: Request):
+    """City / district / state for an Indian PIN (India Post public directory, cached).
+    Used only to pre-fill the address form; customers can still edit every field."""
+    if not re.fullmatch(r"[1-9]\d{5}", pin):
+        raise HTTPException(status_code=400, detail="Enter a valid 6-digit PIN code.")
+    rate_limit(f"pin:{client_ip(request)}", 60, 60)
+    if pin in _PIN_CACHE:
+        return _PIN_CACHE[pin]
+    out = {"pin": pin, "found": False}
+    try:
+        async with httpx.AsyncClient(timeout=6) as c:
+            r = await c.get(f"https://api.postalpincode.in/pincode/{pin}")
+        offices = (r.json() or [{}])[0].get("PostOffice") or [] if r.status_code == 200 else []
+        if offices:
+            o = next((x for x in offices if x.get("DeliveryStatus") == "Delivery"), offices[0])
+            block = (o.get("Block") or "").strip()
+            out = {"pin": pin, "found": True, "district": o.get("District") or "",
+                   "city": block if block and block.upper() != "NA" else (o.get("District") or ""),
+                   "state": _state_name(o.get("State") or "")}
+    except Exception as e:  # lookup is a convenience — never block checkout
+        logger.warning("pincode lookup failed: %s", type(e).__name__)
+        return out
+    if len(_PIN_CACHE) > 5000:
+        _PIN_CACHE.clear()
+    _PIN_CACHE[pin] = out
+    return out
 
 
 @router.get("/me/addresses")
@@ -1293,8 +1338,8 @@ def _validate_address(body: AddressIn):
         raise HTTPException(status_code=400, detail="Please enter a valid 10-digit Indian mobile number.")
     if body.state.replace(" & ", " and ") not in INDIAN_STATES:
         raise HTTPException(status_code=400, detail="Please choose a state or union territory from the list.")
-    if body.label and body.label not in ("Home", "Work", "Other"):
-        raise HTTPException(status_code=400, detail="Label must be Home, Work or Other.")
+    if body.label and body.label not in ADDRESS_LABELS:
+        raise HTTPException(status_code=400, detail="Label must be Home, Work, Parents or Other.")
 
 
 @router.put("/me/addresses/{address_id}")

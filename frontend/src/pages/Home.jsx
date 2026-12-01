@@ -9,7 +9,7 @@ import api from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Container, Section, SectionHeading, PrimaryBtn, OutlineBtn, GreenBtn, useSEO } from "@/components/common";
 import { siteOrigin } from "@/lib/siteOrigin";
-import { ProductCard, CategoryCard, ArticleCard, RecipeCard } from "@/components/cards";
+import { ProductCard, ArticleCard, RecipeCard } from "@/components/cards";
 import { PRODUCT_GRID } from "@/components/product/ProductCard";
 import { LangLink, useLangNavigate } from "@/components/LangLink";
 import { MadeInIndiaBadge, Eyebrow } from "@/components/Marks";
@@ -341,17 +341,6 @@ function DesktopHome() {
       <Container className="mt-12">
         <OdishaSourcingMap />
       </Container>
-
-      {/* SHOP BY CATEGORY */}
-      <Section>
-        <Container>
-          <SectionHeading eyebrow={t("nav.shop")} title={t("home.shopByCategory")} />
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-            {data.categories.slice(0, 6).map((c) => <CategoryCard key={c.slug} c={c} />)}
-          </div>
-          <div className="mt-6"><LangLink to="/categories" className="inline-flex items-center gap-1 font-600 text-forest hover:underline" data-testid="home-all-categories">{t("common.viewAll")} <ArrowRight className="h-4 w-4" /></LangLink></div>
-        </Container>
-      </Section>
 
       {/* TODAY'S DEALS — admin-selected, limited-time only */}
       <CollectionRow testid="home-daily-deals" Icon={Flame} eyebrow={t("home.todayOnly")}

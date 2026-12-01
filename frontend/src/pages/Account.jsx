@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePinAutofill, PinHint } from "@/lib/usePinAutofill";
 import { Outlet, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { User, Package, Heart, Bookmark, MapPin, Bell, Shield, Lock, LogOut, Trash2, Loader2, CheckCircle2, Circle, Truck, ChevronDown, FileDown, Coins } from "lucide-react";
@@ -260,6 +261,7 @@ export function AccountAddresses() {
   const del = async (id) => { if (!window.confirm("Delete this address?")) return; await api.delete(`/me/addresses/${id}`); load(); };
   const makeDefault = async (id) => { try { await api.post(`/me/addresses/${id}/default`); load(); } catch (err) { toast.error(apiError(err)); } };
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const pinState = usePinAutofill(form, setForm);
   if (!items) return <PageLoader />;
   return (
     <div className="space-y-3" data-testid="account-addresses">
@@ -283,7 +285,7 @@ export function AccountAddresses() {
         <form onSubmit={save} className="grid gap-3 rounded-[22px] border border-white bg-[#FFFDF7] p-4 shadow-[0_4px_14px_rgba(23,46,36,0.05)] sm:grid-cols-2" data-testid="address-form">
           <AddressSearch onPick={(g) => setForm((f) => ({ ...f, ...g }))} />
           <div className="flex gap-2 sm:col-span-2" role="radiogroup" aria-label="Address label">
-            {["Home", "Work", "Other"].map((l) => <button key={l} type="button" aria-pressed={form.label === l} onClick={() => setForm({ ...form, label: l })} className="an-chip" data-testid={`address-label-${l.toLowerCase()}`}>{l}</button>)}
+            {["Home", "Work", "Parents", "Other"].map((l) => <button key={l} type="button" aria-pressed={form.label === l} onClick={() => setForm({ ...form, label: l })} className="an-chip" data-testid={`address-label-${l.toLowerCase()}`}>{l}</button>)}
           </div>
           <input required placeholder="Full name" value={form.full_name} onChange={set("full_name")} className="an-input" data-testid="address-name" />
           <input required inputMode="numeric" placeholder="10-digit mobile" value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value.replace(/[^\d+]/g, "").slice(0, 13) })} className="an-input" data-testid="address-mobile" />
@@ -296,7 +298,7 @@ export function AccountAddresses() {
             <option value="">Select state / UT</option>
             {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
-          <input required inputMode="numeric" placeholder="PIN code" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} className="an-input" data-testid="address-pincode" />
+          <div><input required inputMode="numeric" autoComplete="postal-code" placeholder="PIN code" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} className="an-input w-full" data-testid="address-pincode" /><PinHint s={pinState} testid="address-pin-hint" /></div>
           <label className="flex items-center gap-2 text-[13.5px] text-[#172E24] sm:col-span-2"><input type="checkbox" checked={!!form.is_default} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} className="h-4 w-4 accent-[#174B36]" data-testid="address-default-toggle" />Use as my default delivery address</label>
           <div className="flex gap-2 sm:col-span-2">
             <button type="submit" disabled={busy} className="an-btn-primary" data-testid="address-save">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Save Address</button>

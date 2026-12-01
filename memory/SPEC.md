@@ -4,7 +4,10 @@
 - Checkout: returning customers see saved/previously used addresses as radio cards (default first, then most recently used), can Edit (PUT /api/me/addresses/{id}), "Add a new address", or "Manage addresses" (/account/addresses). No saved address → form. Draft (address, selection, mode) persists in sessionStorage `an_checkout_draft` and is cleared after an order.
 - Orders save the delivery address via `_remember_address` (routes.py): an identical address is reused (last_used_at updated) — no duplicates; first address becomes default.
 - Fixed: orders of deal products with `deal_stock: null` used to 500 after inserting the order ($inc on null).
-- `components/BackButton.jsx` in Layout: ← Back on every storefront page; history.state.idx>0 → navigate(-1); otherwise parent route; hidden on the home landing page; order confirmation → /account/orders.
+- Back button: REMOVED site-wide at the customer's request (BackButton.jsx deleted; PDP and mobile-account back arrows removed too). Browser/phone back is the only back navigation.
+- Address nicknames: Home / Work / Parents / Other (`ADDRESS_LABELS` in routes.py), set at checkout (chips + "Make this my default") and in Account → Addresses. Orders save label/default via `_remember_address`.
+- PIN autofill: GET /api/pincode/{pin} (India Post public API api.postalpincode.in, in-memory cache, 60/min per IP) → city/district/state; `lib/usePinAutofill.jsx` fills only empty or previously autofilled fields; on checkout it is active only in form mode.
+- Home: "Shop by Category" section removed (desktop Home.jsx and mobile MobileHome.jsx); desktop thin category strip kept. Mobile home now has a Today's Deals rail (`mobile-daily-deals`), which was missing before.
 - PDP: click/tap zoom removed (user request); desktop hover magnifier kept.
 - `backend/scripts/brand_product_photos.py`: Workers AI generates packaging (oils = PET plastic bottle) with a blank label + texture + in-use shots; exact logo (frontend/public/brand/logo-stack.png), name and pack size composited onto the label; `--apply` backs up old image fields to migration_backups and sets 4 images. BLOCKED until Cloudflare Workers AI quota is available (free 10k neurons/day exhausted).
 

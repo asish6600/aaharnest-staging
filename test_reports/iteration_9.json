@@ -1,0 +1,29 @@
+{
+  "iteration": 9,
+  "mode": "retest",
+  "summary": "Re-ran iteration 8 backend+browser suites plus new criteria for the 'Parents' address label and PIN-autofill-after-clear. Fixed one stale browser-check fixture (pin-autofill-city-state used a disposable login that no longer existed in the DB) by rewriting it against the TEST_qaaddr customer per the new criterion wording; it now passes and also covers the 'no overwrite on selection/edit' sub-cases. Added 2 new backend test files and 1 new browser check for the Parents-label criterion. All 15 checks for this iteration's matrix passed.",
+  "passed": 15,
+  "failed": 0,
+  "bugs": [],
+  "action_items": [
+    "Note: unrelated pre-existing failures observed in tests/test_tscheck_voice_resolve.py (11), test_tscheck_seo_files.py (2), test_tscheck_traffic_tracking.py (1), test_tscheck_farmers_odisha_only.py (1) when running the full tests/test_tscheck_*.py glob - these cover features from earlier iterations not in this briefing's acceptance_matrix and were left untouched/unmodified; flagging for awareness only, not counted in this iteration's pass/fail."
+  ],
+  "retest_needed": false,
+  "checks": [
+    {"criterion": "Account page accepts the 'Parents' address label (POST /PUT, 200; invalid label 400)", "name": "test_tscheck_address_label_default.py::test_account_page_add_address_rejects_parents_label_bug", "lane": "backend", "status": "passed", "evidence": "POST /api/me/addresses with label='Parents' -> 200 (bug fixed per spec_deviations; test updated from expecting 400 to expecting 200)."},
+    {"criterion": "Account page accepts the 'Parents' address label - PUT path + invalid label still rejected", "name": "test_tscheck_address_label_put_parents.py::test_put_address_accepts_parents_label_rejects_invalid", "lane": "backend", "status": "passed", "evidence": "PUT /api/me/addresses/{id} label='Parents' -> 200, GET confirms label=='Parents'; PUT and POST with label='Friend' -> 400 both times."},
+    {"criterion": "Account page accepts the 'Parents' address label - UI flow", "name": "account-address-parents-label-accepted", "lane": "browser", "status": "passed", "evidence": "Logged in as TEST customer, /en/account/addresses -> Add address -> picked 'Parents' chip (aria-pressed=true) -> Save -> POST /api/me/addresses returned 200; GET confirmed label=='Parents'; created row deleted by its own id afterward."},
+    {"criterion": "PIN autofill works again after the form is cleared, even with a PIN already looked up", "name": "pin-autofill-city-state", "lane": "browser", "status": "passed", "evidence": "TESTQ1 preselected at /en/checkout; clicked Add new address, typed 751002 -> city='Bhubaneswar'/state='Odisha'+pin-hint; cleared pincode+city fields and retyped 751002 -> autofill fired again identically; selecting TESTQ2 then TESTQ1 in list mode left their stored city/state unchanged (GET /api/me/addresses before/after matched); editing TESTQ2 showed its own city='Cuttack' (not overwritten by the earlier Bhubaneswar lookup), discarded without saving. Final GET confirmed TESTQ1/TESTQ2 untouched."},
+    {"criterion": "Back button gone everywhere (public pages)", "name": "back-button-removed-everywhere", "lane": "browser", "status": "passed", "evidence": "Re-run by name, passed; desktop+mobile shop screenshots show no back button."},
+    {"criterion": "Back button gone on authed pages", "name": "back-button-removed-authed-pages", "lane": "browser", "status": "passed", "evidence": "Re-run by name, passed; checkout + mobile account-addresses screenshots show no back button."},
+    {"criterion": "Today's Deals on desktop + mobile home", "name": "home-daily-deals-desktop-and-mobile", "lane": "browser", "status": "passed", "evidence": "Re-run by name, passed; deals section visible on both viewports."},
+    {"criterion": "Today's Deals public preview (ingress URL)", "name": "home-daily-deals-public-preview", "lane": "browser", "status": "passed", "evidence": "Re-run by name against https://aaharnest-selfhost--7hgtph46.preview.emergentagent.com/en (the public ingress path); passed."},
+    {"criterion": "Shop by Category removed from landing", "name": "shop-by-category-removed-from-landing", "lane": "browser", "status": "passed", "evidence": "Re-run by name, passed; desktop+mobile home screenshots confirm removal."},
+    {"criterion": "Saved-address list/selection at checkout", "name": "checkout-saved-addresses-list", "lane": "browser", "status": "passed", "evidence": "Re-run by name, passed; TESTQ1 default selected, TESTQ2 selectable, add-new-address empty form, back-to-list all verified."},
+    {"criterion": "Labels + default chips at checkout", "name": "checkout-address-labels-and-default-chips", "lane": "browser", "status": "passed", "evidence": "Re-run by name, passed; Home/Work/Parents/Other chips + make-default visible; TESTQ2 Work-label round trip verified and reverted to label=''."},
+    {"criterion": "No duplicate addresses created on repeated checkout saves", "name": "test_tscheck_no_duplicate_address.py", "lane": "backend", "status": "passed", "evidence": "Re-ran via pytest; passed."},
+    {"criterion": "Deal-product order without 500", "name": "test_tscheck_deal_order_no_500.py", "lane": "backend", "status": "passed", "evidence": "Re-ran via pytest; passed."},
+    {"criterion": "PIN autofill API validation (pincode->city/state lookup)", "name": "test_tscheck_pincode_autofill.py", "lane": "backend", "status": "passed", "evidence": "Re-ran via pytest; passed."},
+    {"criterion": "Address label + default persistence via order", "name": "test_tscheck_address_label_default.py::test_parents_label_and_default_persist_via_order", "lane": "backend", "status": "passed", "evidence": "Re-ran via pytest; passed (Parents label + default flip across two orders)."}
+  ]
+}

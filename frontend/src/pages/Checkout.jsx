@@ -8,6 +8,7 @@ import api, { inr, apiError } from "@/lib/api";
 import { useCart } from "@/context/CartContext";
 import { Container, Section, SectionHeading, useSEO } from "@/components/common";
 import { useLangNavigate, LangLink } from "@/components/LangLink";
+import { usePinAutofill, PinHint } from "@/lib/usePinAutofill";
 
 const STATES = ["Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh","Goa","Gujarat","Haryana","Himachal Pradesh","Jharkhand","Karnataka","Kerala","Madhya Pradesh","Maharashtra","Manipur","Meghalaya","Mizoram","Nagaland","Odisha","Punjab","Rajasthan","Sikkim","Tamil Nadu","Telangana","Tripura","Uttar Pradesh","Uttarakhand","West Bengal","Andaman & Nicobar Islands","Chandigarh","Dadra & Nagar Haveli and Daman & Diu","Delhi","Jammu & Kashmir","Ladakh","Lakshadweep","Puducherry"];
 
@@ -26,8 +27,8 @@ export default function Checkout() {
 
   useEffect(() => { refresh(); }, [refresh]);
   // Returning customers: pick from saved / previously used addresses; new customers get the form.
-  const EMPTY = { full_name: "", mobile: "", address: "", apartment: "", landmark: "", city: "", state: "", pincode: "" };
-  const pick = (a) => Object.fromEntries(Object.keys(EMPTY).map((k) => [k, a?.[k] || ""]));
+  const EMPTY = { label: "", full_name: "", mobile: "", address: "", apartment: "", landmark: "", city: "", district: "", state: "", pincode: "", is_default: false };
+  const pick = (a) => Object.fromEntries(Object.keys(EMPTY).map((k) => [k, k === "is_default" ? !!a?.[k] : a?.[k] || ""]));
   const [saved, setSaved] = useState(null);
   const [mode, setMode] = useState("form"); // "list" | "form"
   const [selectedId, setSelectedId] = useState(null);
@@ -51,9 +52,10 @@ export default function Checkout() {
   useEffect(() => { loadSaved(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (saved !== null) sessionStorage.setItem(DRAFT, JSON.stringify({ addr, mode, selectedId, editingId })); }, [addr, mode, selectedId, editingId, saved]);
   const chooseSaved = (a) => { setSelectedId(a.id); setAddr(pick(a)); setErrors({}); };
-  const startNew = () => { setEditingId(null); setSelectedId(null); setAddr(EMPTY); setErrors({}); setMode("form"); };
+  const startNew = () => { setEditingId(null); setSelectedId(null); setAddr({ ...EMPTY, label: "Home" }); setErrors({}); setMode("form"); };
   const startEdit = (a) => { setEditingId(a.id); setSelectedId(a.id); setAddr(pick(a)); setErrors({}); setMode("form"); };
   const backToList = () => { const a = saved.find((x) => x.id === selectedId) || saved.find((x) => x.is_default) || saved[0]; setEditingId(null); chooseSaved(a); setMode("list"); };
+  const pinState = usePinAutofill(addr, setAddr, mode === "form");
   const saveEdit = async () => {
     if (!validate()) return;
     setSavingAddr(true);
@@ -165,13 +167,32 @@ export default function Checkout() {
               <input placeholder="Address (House no, Street)" value={addr.address} onChange={set("address")} data-testid="checkout-address" className={`${field} sm:col-span-2`} />
               <input placeholder="Apartment / House (optional)" value={addr.apartment} onChange={set("apartment")} data-testid="checkout-apartment" className={field} />
               <input placeholder="Landmark (optional)" value={addr.landmark} onChange={set("landmark")} data-testid="checkout-landmark" className={field} />
+              <div className="sm:col-span-2">
+                <input placeholder="PIN Code" inputMode="numeric" autoComplete="postal-code" value={addr.pincode} onChange={(e) => setAddr({ ...addr, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} data-testid="checkout-pincode" className={`${field} sm:max-w-[calc(50%-0.375rem)]`} />
+                <PinHint s={pinState} testid="checkout-pin-hint" />
+              </div>
               <input placeholder="City" value={addr.city} onChange={set("city")} data-testid="checkout-city" className={field} />
               <select value={addr.state} onChange={set("state")} data-testid="checkout-state" className={field}>
                 <option value="">Select State / UT</option>
                 {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
-              <input placeholder="PIN Code" value={addr.pincode} onChange={(e) => setAddr({ ...addr, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} data-testid="checkout-pincode" className={field} />
             </div>
+            {saved !== null && (
+              <div className="mt-4 space-y-3 rounded-xl border border-sage/40 bg-white/60 p-3" data-testid="checkout-address-prefs">
+                <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Address nickname">
+                  <span className="mr-1 text-sm font-semibold text-charcoal/70">Save as</span>
+                  {["Home", "Work", "Parents", "Other"].map((l) => (
+                    <button key={l} type="button" role="radio" aria-checked={addr.label === l} onClick={() => setAddr({ ...addr, label: addr.label === l ? "" : l })}
+                      data-testid={`checkout-label-${l.toLowerCase()}`}
+                      className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors duration-150 ${addr.label === l ? "border-forest bg-forest text-cream" : "border-sage/60 bg-white text-charcoal/75 hover:border-forest/50"}`}>{l}</button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 text-sm text-charcoal/80">
+                  <input type="checkbox" checked={!!addr.is_default} onChange={(e) => setAddr({ ...addr, is_default: e.target.checked })} className="h-4 w-4 accent-[#174B32]" data-testid="checkout-make-default" />
+                  Make this my default delivery address
+                </label>
+              </div>
+            )}
             {Object.entries(errors).filter(([k, v]) => v && k !== "mobile").map(([k, v]) => <p key={k} className="mt-2 text-xs text-destructive" data-testid={`checkout-error-${k}`}>{v}</p>)}
             {editingId && <button type="button" onClick={saveEdit} disabled={savingAddr} data-testid="checkout-save-address" className="mt-3 inline-flex h-10 items-center gap-2 rounded-full bg-forest px-5 text-sm font-semibold text-cream disabled:opacity-60">{savingAddr && <Loader2 className="h-4 w-4 animate-spin" />}Save changes</button>}
             </>}

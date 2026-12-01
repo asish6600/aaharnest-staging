@@ -33,6 +33,7 @@ Every external service that remains is the owner's own account with its own cred
 | 16 | `memory/*.md`, `test_reports/*.json` | historical notes mentioning Emergent keys | documentation | Informational only (no runtime effect). Superseded by this report and DEPLOYMENT.md. |
 
 Not Emergent-dependent (kept as is):
+- India Post public PIN directory (`api.postalpincode.in`): free, no key, used only to pre-fill city and state. If it is down, checkout still works.
 - Google APIs (Search Console, Analytics, Merchant)
 - Razorpay
 - MSG91
