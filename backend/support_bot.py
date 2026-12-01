@@ -14,6 +14,7 @@ Every route hangs off the /api router. Ticket emails are built from server-side
 templates and sent to a server-configured desk address — the caller never supplies a
 recipient or any markup.
 """
+import asyncio
 import os
 import re
 import json
@@ -186,8 +187,10 @@ async def _ask_llm(chat: dict, history: list[dict], text: str, order_context: st
         system_message += f"\n\nCONVERSATION SO FAR\n{transcript}"
 
     try:
-        raw = await ai_provider.generate_text(system_message, text, model=BOT_MODEL, json_mode=True,
-                                              temperature=0.3, max_tokens=2048, timeout=45)
+        # hard 40 s ceiling across the whole model chain — the customer gets the
+        # rule-based answer (and a ticket when needed) instead of waiting longer
+        raw = await asyncio.wait_for(ai_provider.generate_text(system_message, text, model=BOT_MODEL, json_mode=True,
+                                                               temperature=0.3, max_tokens=2048, timeout=20), timeout=40)
     except Exception as e:
         logger.error(f"support bot LLM error: {type(e).__name__}: {str(e)[:160]}")
         return None

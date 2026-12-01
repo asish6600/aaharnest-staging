@@ -8,8 +8,10 @@ changed without touching application code:
 
     AI_PROVIDER=gemini            # text provider: "gemini" | "none"
     AI_API_KEY=...                # Gemini API key (GEMINI_API_KEY is accepted as an alias)
-    AI_MODEL=gemini-2.5-flash     # default text model
+    AI_MODEL=gemini-3.8-flash     # default text model
     SEO_AI_MODEL / SUPPORT_BOT_MODEL   optional per-feature overrides (Gemini model ids)
+    AI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-flash-lite-latest   tried in order when the primary model is overloaded,
+                                          rate-limited, retired or times out (comma list; empty = none)
     AI_TIMEOUT_SECONDS=60
 
     AI_IMAGE_PROVIDER=cloudflare  # image provider: "cloudflare" | "none"
@@ -50,6 +52,10 @@ class AITimeout(RuntimeError):
 class AIError(RuntimeError):
     """Provider reachable but the call failed (auth, quota, bad request, safety block…)."""
 
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
 
 def _env(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
@@ -69,7 +75,7 @@ def text_model(override_env: str | None = None) -> str:
     # legacy values from the Emergent build (e.g. "claude-sonnet-5-5") are not Gemini ids
     if m and not m.startswith("gemini"):
         m = ""
-    return m or _env("AI_MODEL", "gemini-2.5-flash")
+    return m or _env("AI_MODEL", "gemini-3.8-flash")
 
 
 def text_enabled() -> bool:
@@ -120,15 +126,43 @@ async def _post_with_retry(url: str, *, timeout: float, attempts: int = 3, **kw)
 
 
 # ------------------------------------------------------------------ text (Gemini)
+def fallback_models() -> list[str]:
+    raw = os.environ.get("AI_FALLBACK_MODELS")
+    raw = "gemini-3.5-flash-lite,gemini-flash-lite-latest" if raw is None else raw
+    return [m.strip() for m in raw.split(",") if m.strip().startswith("gemini")]
+
+
 async def generate_text(system: str, prompt: str, *, model: str | None = None, json_mode: bool = False,
-                        temperature: float = 0.4, max_tokens: int = 4096, timeout: float | None = None) -> str:
-    """Single-turn generation. Returns the model's text. Raises AIUnavailable/AITimeout/AIError."""
+                        temperature: float = 0.4, max_tokens: int = 4096, timeout: float | None = None,
+                        return_model: bool = False):
+    """Single-turn generation. Returns the model's text. Raises AIUnavailable/AITimeout/AIError.
+    Overload (503), rate limit (429), retired model (404) or timeout on the primary model
+    moves on to AI_FALLBACK_MODELS; any other error (bad key, safety block) is raised at once."""
+    chain = [model or text_model()]
+    chain += [m for m in fallback_models() if m not in chain]
+    last: Exception | None = None
+    for m in chain:
+        try:
+            text = await _generate_once(system, prompt, model=m, json_mode=json_mode, temperature=temperature,
+                                        max_tokens=max_tokens, timeout=timeout)
+            return (text, m) if return_model else text
+        except AITimeout as e:
+            last = e
+        except AIError as e:
+            if e.status not in (404, 429, 503):
+                raise
+            last = e
+        logger.warning("gemini model %s unavailable, trying next fallback", m)
+    raise last or AIError("AI provider failed")
+
+
+async def _generate_once(system: str, prompt: str, *, model: str, json_mode: bool, temperature: float,
+                         max_tokens: int, timeout: float | None) -> str:
     if text_provider() != "gemini":
         raise AIUnavailable("AI text provider is disabled (AI_PROVIDER).")
     key = text_key()
     if not key:
         raise AIUnavailable("AI_API_KEY is not configured.")
-    model = model or text_model()
     gen_cfg: dict = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if json_mode:
         gen_cfg["responseMimeType"] = "application/json"
@@ -138,7 +172,8 @@ async def generate_text(system: str, prompt: str, *, model: str | None = None, j
         "generationConfig": gen_cfg,
     }
     t = timeout or float(_env("AI_TIMEOUT_SECONDS", "60") or 60)
-    r = await _post_with_retry(f"{GEMINI_BASE}/models/{model}:generateContent", timeout=t,
+    # 2 attempts per model: an overloaded model moves on to the fallback chain quickly
+    r = await _post_with_retry(f"{GEMINI_BASE}/models/{model}:generateContent", timeout=t, attempts=2,
                                headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body)
     if r.status_code != 200:
         try:
@@ -147,7 +182,7 @@ async def generate_text(system: str, prompt: str, *, model: str | None = None, j
         except ValueError:
             msg = r.text[:200]
         logger.error("gemini %s -> %s %s", model, r.status_code, msg[:200])
-        raise AIError(f"Gemini error {r.status_code}: {msg[:160]}")
+        raise AIError(f"Gemini error {r.status_code}: {msg[:160]}", status=r.status_code)
     data = r.json()
     cands = data.get("candidates") or []
     if not cands:

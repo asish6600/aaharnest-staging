@@ -124,25 +124,27 @@ Nothing below was mocked.
 | 5 | Frontend production build | PASS | `yarn build` (CRACO) succeeded; **0** occurrences of `emergent` in `build/`; API base `/api` |
 | 6 | Frontend ↔ API connectivity (public HTTPS) | PASS | storefront, cart and Studio load; only expected 401s on `/auth/me` for guests |
 | 7 | Customer password login, cart, **COD order** | PASS | order `AN2612013…` created (TEST data, removed) |
-| 7b | Customer OTP email | PASS (fails loudly) / AWAITING-CREDENTIALS | without Resend the API returns 503 and removes the code; no silent success |
+| 7b | Customer OTP email | **PASS (real Resend)** | OTP delivered to Resend's test inbox `delivered@resend.dev`; without a key the API returns 503 (never silent) |
 | 8 | Admin Studio login (password + TOTP) and RBAC | PASS | product manager → 403 on refunds |
 | 9 | Product listing and self-hosted images | PASS | all `/api/media` and `/images/media` return 200 |
 | 10 | Cart and checkout UI (desktop + mobile) | PASS | Playwright: add to cart → "Added to cart", cart totals, mobile product page |
 | 11 | COD orders | PASS | see 7; the invoice email failure is logged but does not block the order |
-| 12 | Razorpay Test Mode payment | AWAITING-CREDENTIALS | without keys, online payment is refused cleanly and COD is offered |
+| 12 | Razorpay Test Mode payment | AWAITING-CREDENTIALS | the saved Key ID/Secret are placeholders (not `rzp_test_…`), so online payment is refused cleanly and COD is offered |
 | 13 | Payment signature verification | AWAITING-CREDENTIALS | needs test keys (verify fetches the payment from Razorpay) |
-| 14 | Webhook signature and duplicate events | PASS | real HMAC with a generated secret: valid → `ok`, replay → `duplicate`, bad signature → 400 |
+| 14 | Webhook signature and duplicate events | **PASS (your webhook secret)** | valid → `ok`, replay → `duplicate`, bad signature → 400 |
 | 15 | Refunds via Razorpay | AWAITING-CREDENTIALS | needs test keys |
-| 16 | Email delivery (Resend) | CODE-VALIDATED | real `api.resend.com` call → 401 "API key is invalid"; recipient masked in logs |
+| 16 | Email delivery (Resend) | **PASS (real Resend)** | messages accepted with Resend ids from `support@aaharnest.com`; OTP, COD invoice and ticket emails sent to the test inbox; recipient masked in logs |
 | 17 | File upload and download | PASS | Studio upload → local storage → public derivative (webp) 200; private original 404 publicly, 200 via staff route; path traversal rejected |
 | 17b | S3 backend | CODE-VALIDATED | real AWS `ap-south-1` call → InvalidAccessKeyId; regional SigV4 pre-signed URL generated |
-| 18 | AI product-image processing | PASS (fallback) / CODE-VALIDATED | without a key, classic correction is applied and flagged "AI enhancement unavailable"; real Workers AI endpoint → 401 auth error |
-| 19 | AI SEO generation | PASS (clear 503) / CODE-VALIDATED | real Gemini endpoint → 400 "API key not valid" |
-| 20 | Support chatbot | PASS (rule-based + tickets) / CODE-VALIDATED | Hindi chat start and reply OK; Gemini endpoint validated |
+| 18 | AI product-image processing | **PASS (real Workers AI)** | FLUX.2 edit ~9 s; structural check passed (corr 0.81–0.95); result goes to `review`, not published. Without a key, classic correction is used and flagged |
+| 19 | AI SEO generation | **PASS (real Gemini)** | meta draft stored as `PENDING` (not published); the model that answered is recorded |
+| 20 | Support chatbot | **PASS (real Gemini)** | Hindi reply in Devanagari, `ai=true`; "money deducted" message escalated to a human ticket |
 | 21 | Sitemap, robots.txt, merchant feed | PASS | 200 with content |
 | 22 | Mobile and desktop routing | PASS | `/en`, `/en/shop`, `/en/cart`, `/en/product/…` (390 px), `/studio` |
 
-Totals: 22 automated smoke checks pass, 0 fail. 5 integrations are awaiting the owner's credentials: Resend, Gemini, Workers AI, Razorpay test keys, and S3 if used.
+Totals (second run, with your keys): 24 automated smoke checks pass, 0 fail. Still awaiting credentials: real Razorpay Test-Mode keys (payment, signature verification, refund), and S3 only if you switch to it.
+
+**Gemini model note:** `gemini-2.5-flash` is retired for new keys (404). The default is now `AI_MODEL=gemini-3.8-flash`. During testing the main flash models answered 503 "high demand" and then 429 "quota exceeded" (free-tier quota). The new `AI_FALLBACK_MODELS` chain (default `gemini-3.5-flash-lite,gemini-flash-lite-latest`) answered within 1–4 s, and each SEO draft records which model wrote it. **Enable billing on the Gemini key's Google Cloud project** for reliable production quota.
 
 ## 6. Migration checklist
 

@@ -160,7 +160,8 @@ How sending behaves:
 
 **Gemini (all text AI: SEO studio drafts and the support chatbot)**
 1. Go to https://aistudio.google.com → Get API key, and link a billed Google Cloud project for production quotas.
-2. Set `.env`: `AI_PROVIDER=gemini`, `AI_API_KEY=<key>`, `AI_MODEL=gemini-2.5-flash`. You can change the model at any time without a code change, and per-feature overrides are available: `SEO_AI_MODEL`, `SUPPORT_BOT_MODEL`.
+2. Set `.env`: `AI_PROVIDER=gemini`, `AI_API_KEY=<key>`, `AI_MODEL=gemini-3.8-flash`. You can change the model at any time without a code change, and per-feature overrides are available: `SEO_AI_MODEL`, `SUPPORT_BOT_MODEL`.
+3. `AI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-flash-lite-latest` is used automatically when the main model is overloaded (503), rate-limited (429), retired (404) or times out. The chatbot caps the whole chain at 40 s and then gives its rule-based answer. Enable billing on the key's Google Cloud project, because free-tier quota runs out quickly.
 
 **Cloudflare Workers AI (image retouching only)**
 1. Go to Cloudflare dashboard → Workers AI → copy your **Account ID**.

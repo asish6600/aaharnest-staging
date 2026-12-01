@@ -18,6 +18,8 @@ module.exports = {
         display: ['"Manrope"', '"Inter"', "sans-serif"],
       },
       colors: {
+        // Organic Lifestyle palette (product detail page)
+        nest: { forest: "#174B32", deep: "#064B32", sage: "#DCE8D9", warm: "#FAF9F5", sand: "#EDE2CF", charcoal: "#252923" },
         forest: "#174A35",
         sage: "#8FAF82",
         cream: "#F8F5EC",

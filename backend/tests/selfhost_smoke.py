@@ -37,7 +37,7 @@ def rec(name, status, note=""):
 
 
 def client():
-    return httpx.Client(base_url=BASE + "/api", timeout=60, follow_redirects=True)
+    return httpx.Client(base_url=BASE + "/api", timeout=150, follow_redirects=True)
 
 
 def csrf(c):
@@ -91,11 +91,12 @@ def main():
 
     # ---------------- customer OTP (email provider)
     tok = csrf(c)
-    r = c.post("/auth/otp/request", json={"email": f"test_{tag}@example.com"}, headers={"X-CSRF-Token": tok})
+    r = c.post("/auth/otp/request", json={"email": f"delivered+test{tag}@resend.dev"}, headers={"X-CSRF-Token": tok})
     if h["email"]["configured"]:
-        rec("OTP email send (Resend)", "PASS" if r.status_code == 200 else "FAIL", str(r.status_code))
+        rec("OTP email send (Resend, test inbox delivered@resend.dev)", "PASS" if r.status_code == 200 else "FAIL", f"{r.status_code} {r.text[:120]}")
+        db.auth_otps.delete_many({"email": f"delivered+test{tag}@resend.dev"})
     else:
-        left = db.auth_otps.count_documents({"email": f"test_{tag}@example.com"})
+        left = db.auth_otps.count_documents({"email": f"delivered+test{tag}@resend.dev"})
         rec("OTP email — fails loudly when Resend not configured", "PASS" if r.status_code == 503 and left == 0 else "FAIL",
             f"{r.status_code} {r.json().get('detail')}")
         rec("OTP email delivery via Resend", "AWAITING-CREDENTIALS", "RESEND_API_KEY not set")
@@ -103,7 +104,7 @@ def main():
     # ---------------- customer login + cart + COD order
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from security import hash_password
-    email = f"test_{tag}@example.com"
+    email = f"delivered+test{tag}@resend.dev"
     uid = f"TEST_{tag}"
     db.users.insert_one({"id": uid, "email": email, "password_hash": hash_password("TestPass#2026"), "display_name": "TEST_ Customer",
                          "role": "customer", "email_verified": True, "account_status": "ACTIVE", "created_at": "2026-01-01T00:00:00+00:00"})
@@ -137,20 +138,47 @@ def main():
         db.sessions.delete_many({"user_id": uid})
         db.carts.delete_many({"cart_key": f"user:{uid}"})
 
+    # ---------------- Razorpay webhook signature + duplicate handling (needs only the webhook secret)
+    wsec = os.environ.get("RAZORPAY_WEBHOOK_SECRET")
+    if wsec:
+        import hashlib
+        import hmac
+        import json as _json
+        wb = _json.dumps({"event": "refund.created", "payload": {"refund": {"entity": {"id": f"rfnd_TEST_{tag}"}}}}).encode()
+        eid = f"evt_TEST_{tag}"
+        hd = {"X-Razorpay-Signature": hmac.new(wsec.encode(), wb, hashlib.sha256).hexdigest(), "X-Razorpay-Event-Id": eid,
+              "Content-Type": "application/json"}
+        r1 = c.post("/studio/webhooks/razorpay", content=wb, headers=hd)
+        r2 = c.post("/studio/webhooks/razorpay", content=wb, headers=hd)
+        r3 = c.post("/studio/webhooks/razorpay", content=wb, headers={**hd, "X-Razorpay-Signature": "0" * 64})
+        ok = r1.json().get("status") == "ok" and r2.json().get("status") == "duplicate" and r3.status_code == 400
+        rec("Razorpay webhook signature + duplicate event", "PASS" if ok else "FAIL", f"{r1.json()} {r2.json()} bad={r3.status_code}")
+        db.webhook_events.delete_one({"_id": f"rzp:{eid}"})
+    else:
+        rec("Razorpay webhook signature", "AWAITING-CREDENTIALS", "RAZORPAY_WEBHOOK_SECRET not set")
+
     # ---------------- support chatbot
     c = client()
     tok = csrf(c)
-    r = c.post("/support/chat/start", json={"name": "TEST Bot", "email": f"test_{tag}@example.com", "phone": "9876543210", "lang": "hi"},
+    r = c.post("/support/chat/start", json={"name": "TEST Bot", "email": f"delivered+test{tag}@resend.dev", "phone": "9876543210", "lang": "hi"},
                headers={"X-CSRF-Token": tok})
     chat_id = r.json().get("chat", {}).get("id") or r.json().get("chat_id") if r.status_code == 200 else None
     rec("Support chat start (multilingual greeting)", "PASS" if chat_id else "FAIL", f"{r.status_code}")
     if chat_id:
         r = c.post(f"/support/chat/{chat_id}/message", json={"text": "What is your return policy?", "lang": "hi"}, headers={"X-CSRF-Token": tok})
         body = r.json() if r.status_code == 200 else {}
-        rec("Support chat reply (AI or rule-based fallback)", "PASS" if r.status_code == 200 else "FAIL",
-            f"{r.status_code} ai={h['ai']['text']['configured']}")
-        if not h["ai"]["text"]["configured"]:
+        last = db.chat_messages.find_one({"chat_id": chat_id, "role": "assistant"}, sort=[("at", -1)]) or {}
+        hindi = any("\u0900" <= ch <= "\u097f" for ch in body.get("reply", ""))
+        if h["ai"]["text"]["configured"]:
+            rec("Support chatbot reply from Gemini (Hindi)", "PASS" if r.status_code == 200 and last.get("ai") and hindi else "FAIL",
+                f"{r.status_code} ai={last.get('ai')} hindi={hindi} intent={body.get('intent')}")
+        else:
+            rec("Support chat reply (rule-based fallback)", "PASS" if r.status_code == 200 else "FAIL", str(r.status_code))
             rec("Support chatbot with Gemini", "AWAITING-CREDENTIALS", "AI_API_KEY not set")
+        r = c.post(f"/support/chat/{chat_id}/message", json={"text": "Money was deducted from my account but the order failed", "lang": "hi"},
+                   headers={"X-CSRF-Token": tok})
+        t = (r.json() or {}).get("ticket") if r.status_code == 200 else None
+        rec("Support escalation → human ticket", "PASS" if t else "FAIL", f"{r.status_code} {(t or {}).get('ticket_number')}")
         db.chat_sessions.delete_many({"id": chat_id})
         db.chat_messages.delete_many({"chat_id": chat_id})
         db.support_tickets.delete_many({"chat_id": chat_id})
@@ -206,8 +234,12 @@ def main():
         sa, satok = studio_login("qa.super-admin@qa.aaharnest.com")
         r = sa.post("/studio/seo/ai/generate", json={"kind": "meta", "slug": slug}, headers={"X-Studio-CSRF": satok})
         if h["ai"]["text"]["configured"]:
-            ok = r.status_code == 200 and (r.json().get("suggestion") or {}).get("status") == "PENDING"
-            rec("AI SEO generation → PENDING approval (not auto-published)", "PASS" if ok else "FAIL", str(r.status_code))
+            ok = r.status_code == 200 and (r.json().get("suggestion") or r.json()).get("status") == "PENDING"
+            rec("AI SEO generation → PENDING approval (not auto-published)", "PASS" if ok else "FAIL",
+                f"{r.status_code} model={(r.json().get('suggestion') or r.json()).get('model') if r.status_code == 200 else r.text[:100]}")
+            sid = (r.json().get("suggestion") or r.json()).get("id") if r.status_code == 200 else None
+            if sid:
+                db.seo_suggestions.delete_one({"id": sid, "status": "PENDING"})
         else:
             rec("AI SEO returns clear 503 when not configured", "PASS" if r.status_code == 503 else "FAIL", r.json().get("detail", "")[:80])
             rec("AI SEO generation with Gemini", "AWAITING-CREDENTIALS", "AI_API_KEY not set")

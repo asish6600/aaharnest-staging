@@ -1,5 +1,12 @@
 # AaharNest — SPEC (living)
 
+## Product detail page redesign (Dec 2026)
+- `pages/Product.jsx` is one responsive page (replaces the separate DesktopProduct + `components/mobile/MobileProduct.jsx`, which is kept but unused, for rollback).
+- Reusable parts in `components/pdp/`: `usePdp.js` (fetch, pack-size swap, cart, Buy Now, wishlist toggle), `ProductGallery.jsx` (thumbnails, hover zoom, zoom dialog, mobile swipe), `PurchaseControls.jsx` (VariantSelector, QuantityStepper, PurchaseButtons, DeliveryCheck, TrustRow), `ProductSections.jsx` (OriginStory, ProductInfoAccordion, WaysToUse, RelatedProducts).
+- Palette tokens: Tailwind `nest-*` (forest #174B32, deep #064B32, sage #DCE8D9, warm #FAF9F5, sand #EDE2CF, charcoal #252923). Headings use font-display (Manrope). Note: legacy `font-700`-style classes are no-ops in Tailwind; pdp/* uses font-bold/extrabold.
+- Breakpoints: <768 stacked + sticky bar; 768–1279 two columns, origin story below; ≥1280 gallery | purchase | "From Odisha to Your Kitchen". The sticky bar (<1024) shows only while the in-page buttons are off-screen.
+- Content rules: only product-record data; sections without data are hidden; Ways to Use = linked recipes, else category tips without claims.
+
 ## Self-hosting migration (Dec 2026) — READ FIRST
 The app is now Emergent-independent (see /app/MIGRATION_REPORT.md and /app/DEPLOYMENT.md).
 - Text AI: Gemini REST via `backend/ai_provider.py` (`AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `SEO_AI_MODEL`, `SUPPORT_BOT_MODEL`).

@@ -291,8 +291,9 @@ async def _llm(kind: str, context: dict, instructions: str = "") -> dict:
     prompt = f"TASK: {kind}\n{SCHEMAS[kind]}\n" + (f"EDITOR NOTES: {instructions[:500]}\n" if instructions else "") + \
              "FACTS JSON:\n" + json.dumps(context, ensure_ascii=False, default=str)[:12000]
     try:
-        raw = await asyncio.wait_for(ai_provider.generate_text(SYSTEM, prompt, model=AI_MODEL, json_mode=True,
-                                                               max_tokens=8192, timeout=85), timeout=90)
+        raw, used_model = await asyncio.wait_for(ai_provider.generate_text(SYSTEM, prompt, model=AI_MODEL, json_mode=True,
+                                                                           max_tokens=8192, timeout=40, return_model=True),
+                                                 timeout=100)
     except (asyncio.TimeoutError, ai_provider.AITimeout):
         raise HTTPException(504, "The AI model took too long — try again.")
     except Exception as e:
@@ -305,9 +306,12 @@ async def _llm(kind: str, context: dict, instructions: str = "") -> dict:
     s = re.sub(r"^```(json)?|```$", "", s.strip(), flags=re.M).strip()
     m = re.search(r"\{.*\}", s, flags=re.S)
     try:
-        return json.loads(m.group(0) if m else s)
+        out = json.loads(m.group(0) if m else s)
     except (ValueError, AttributeError):
         raise HTTPException(502, "The AI response was not valid JSON — try again.")
+    if isinstance(out, dict):
+        out["__model"] = used_model  # provenance: the model that actually answered (fallbacks included)
+    return out
 
 
 def _rate_limit(staff: dict, record: bool = False):
@@ -385,6 +389,7 @@ async def _generate(body: AiGenIn, staff: dict) -> dict:
             ctx = {"product": _facts(product), "category_name": cat.get("name"), "linked_recipes": [r["title"] for r in recs]}
             target = {"type": "product", "id": body.slug, "label": product["name"]}
     out = await _llm(body.kind, ctx, body.notes)
+    used_model = out.pop("__model", AI_MODEL) if isinstance(out, dict) else AI_MODEL
     _rate_limit(staff, record=True)
     if body.kind == "article":
         real = await _published_slugs()
@@ -399,7 +404,7 @@ async def _generate(body: AiGenIn, staff: dict) -> dict:
                    "keywords": product.get("seo_keywords") or {}, "translation": {"english_name": product.get("name"), "english_description": product.get("description"),
                                                                                   **((product.get("i18n") or {}).get(body.lang or "") or {})}}.get(body.kind)
     doc = {"id": str(uuid.uuid4()), "kind": body.kind, "target": target, "payload": out, "current": current,
-           "flags": flags, "status": "PENDING", "model": AI_MODEL, "notes": body.notes,
+           "flags": flags, "status": "PENDING", "model": used_model, "notes": body.notes,
            "created_at": now_iso(), "created_by": staff.get("email"), "apply_label": APPLY_LABEL[body.kind]}
     await db.seo_suggestions.insert_one(dict(doc))
     return doc

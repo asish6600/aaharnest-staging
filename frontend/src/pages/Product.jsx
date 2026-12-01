@@ -1,331 +1,182 @@
 import { useEffect, useRef, useState } from "react";
-import { track, itemOf } from "@/lib/analytics";
-import { PRODUCT_GRID } from "@/components/product/ProductCard";
-import { ProductTrustBadges } from "@/components/CertMarks";
 import { useParams } from "react-router-dom";
-import { Minus, Plus, ShoppingBag, Truck, BadgeCheck, Heart, ChevronRight, Sparkles, Boxes, Loader2 } from "lucide-react";
-import { motion } from "framer-motion";
-import { toast } from "sonner";
-import api, { inr, apiError } from "@/lib/api";
-import { Container, Section, PageLoader } from "@/components/common";
-import { TrustBadges, RecipeCard, ProductCard, DealClock } from "@/components/cards";
-import { LangLink, useLangNavigate } from "@/components/LangLink";
+import { ArrowLeft, BadgeCheck, Heart, Boxes, ChevronRight, Loader2, ShoppingCart, Sparkles } from "lucide-react";
+import { track, itemOf } from "@/lib/analytics";
+import { inr } from "@/lib/api";
+import { Container } from "@/components/common";
+import { DealClock } from "@/components/cards";
+import { LangLink } from "@/components/LangLink";
 import { useI18n } from "@/lib/i18n";
-import { useCart } from "@/context/CartContext";
-import { useAuth } from "@/context/AuthContext";
 import { useCampaign, offerEnds, Countdown } from "@/components/PromoBanner";
 import { ProductReviews } from "@/components/ProductReviews";
-import { PackBrandTag } from "@/components/Logo";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { MobileProduct } from "@/components/mobile/MobileProduct";
+import { CoinsBadge } from "@/lib/coins";
 import { useProductSEO } from "@/hooks/useProductSEO";
-import { useIsMobile } from "@/hooks/useIsMobile";
 import { recordView } from "@/lib/recent";
+import { usePdp } from "@/components/pdp/usePdp";
+import { ProductGallery } from "@/components/pdp/ProductGallery";
+import { VariantSelector, PurchaseButtons, DeliveryCheck, TrustRow } from "@/components/pdp/PurchaseControls";
+import { OriginStory, ProductInfoAccordion, WaysToUse, RelatedProducts } from "@/components/pdp/ProductSections";
 
+/* Product detail page — one responsive page built from reusable pdp/* components.
+   Mobile (<768): stacked, swipe gallery, sticky purchase bar.
+   Tablet (768–1279): two columns; origin story moves below.
+   Desktop (≥1280): gallery | purchase panel | "From Odisha to Your Kitchen". */
 export default function Product() {
-  const isMobile = useIsMobile();
   const { slug } = useParams();
   useEffect(() => { recordView(slug); }, [slug]);
-  return isMobile ? <MobileProduct /> : <DesktopProduct />;
-}
-
-function DesktopProduct() {
-  const { slug } = useParams();
-  const [d, setD] = useState(null);
-  const [qty, setQty] = useState(1);
-  const [img, setImg] = useState(0);
-  const [pin, setPin] = useState("");
-  const [serv, setServ] = useState(null);
-  const [switching, setSwitching] = useState(null);
-  const actionsRef = useRef(null);
-  const { add } = useCart();
-  const { isAuthed } = useAuth();
-  const navigate = useLangNavigate();
-  const campaign = useCampaign();
-  const { t } = useI18n();
-
-  useEffect(() => { setD(null); setQty(1); setImg(0); setServ(null); api.get(`/products/${slug}`).then((r) => setD(r.data)).catch(() => setD(false)); }, [slug]);
-
-  // Pack-size siblings swap in place — no page navigation, cart stays keyed by the chosen size's slug.
-  const switchVariant = async (vSlug) => {
-    if (!vSlug || vSlug === d?.product?.slug) return;
-    setSwitching(vSlug);
-    try {
-      const { data } = await api.get(`/products/${vSlug}`);
-      setD(data); setQty(1); setImg(0);
-      window.history.replaceState(null, "", window.location.pathname.replace(/\/product\/[^/?#]+/, `/product/${vSlug}`));
-    } catch (e) { toast.error(apiError(e)); } finally { setSwitching(null); }
-  };
-  useEffect(() => { if (d && d.product) track("view_item", { value: Number(d.product.price) || 0, items: [itemOf(d.product)] }); }, [d?.product?.slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pdp = usePdp(slug);
+  const { d, setD, switching, switchVariant } = pdp;
   const tr = useProductSEO(d, slug);
+  const { catName } = useI18n();
+  const campaign = useCampaign();
+  const actionsRef = useRef(null);
+  const [barVisible, setBarVisible] = useState(false);
 
-  if (d === null) return <PageLoader />;
-  if (d === false) return <Section><Container><p>Product not found.</p></Container></Section>;
+  useEffect(() => { if (d && d.product) track("view_item", { value: Number(d.product.price) || 0, items: [itemOf(d.product)] }); }, [d?.product?.slug]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sticky bar only while the in-page purchase controls are off-screen.
+  useEffect(() => {
+    const el = actionsRef.current;
+    if (!el || !("IntersectionObserver" in window)) return undefined;
+    const io = new IntersectionObserver(([e]) => setBarVisible(!e.isIntersecting), { rootMargin: "0px 0px -40px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [d?.product?.slug]);
+
+  if (d === null) return <PdpSkeleton />;
+  if (d === false) return (
+    <div data-testid="pdp-not-found"><Container className="py-20 text-center">
+      <p className="font-display text-2xl font-extrabold text-nest-charcoal">Product not found.</p>
+      <LangLink to="/shop" className="mt-4 inline-flex h-11 items-center rounded-full bg-nest-forest px-6 font-bold text-white">Browse products</LangLink>
+    </Container></div>
+  );
+
   const p = tr ? { ...d.product, ...tr } : d.product;
-  const images = p.images?.length ? p.images : [p.image];
-
-  const checkPin = async () => {
-    try { const { data } = await api.post("/serviceability", { pin }); setServ(data); }
-    catch (e) { setServ({ serviceable: false, message: apiError(e) }); }
-  };
-  const buyNow = async () => { await add(p.slug, qty, false); navigate(isAuthed ? "/checkout" : "/auth?next=/checkout"); };
   const soldOut = p.out_of_stock || p.stock <= 0;
-  const stockLabel = soldOut ? t("common.outOfStock") : p.stock <= 10 ? t("common.lowStock") : t("common.inStock");
+  const lowStock = !soldOut && p.stock <= 10;
+  const category = catName(p.category, p.category.replace(/-/g, " "));
 
   return (
-    <Section data-testid="product-detail" className="pb-40 lg:pb-0">
-      <Container>
-        <nav className="mb-6 flex items-center gap-1 text-sm text-charcoal/50">
-          <LangLink to="/shop" className="hover:text-forest">Shop</LangLink><ChevronRight className="h-3.5 w-3.5" />
-          <LangLink to={`/categories/${p.category}`} className="hover:text-forest capitalize">{p.category.replace("-", " ")}</LangLink><ChevronRight className="h-3.5 w-3.5" />
-          <span className="text-charcoal">{p.name}</span>
+    <div className="bg-nest-warm pb-[calc(88px+env(safe-area-inset-bottom))] text-nest-charcoal lg:pb-0" data-testid="product-detail">
+      <Container className="pt-4 md:pt-6">
+        {/* Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="mb-4 flex min-w-0 items-center gap-1.5 text-[13px] text-nest-charcoal/55 md:mb-6" data-testid="pdp-breadcrumb">
+          <button type="button" onClick={() => window.history.back()} aria-label="Back" className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-nest-charcoal md:hidden"><ArrowLeft className="h-4 w-4" /></button>
+          <LangLink to="/" className="hidden hover:text-nest-forest md:inline">Home</LangLink><ChevronRight className="hidden h-3.5 w-3.5 shrink-0 md:block" />
+          <LangLink to={`/categories/${p.category}`} className="shrink-0 capitalize hover:text-nest-forest">{category}</LangLink><ChevronRight className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate font-semibold text-nest-charcoal" aria-current="page">{p.name}</span>
         </nav>
 
-        <div className="grid gap-10 lg:grid-cols-2">
-          <div>
-            <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, ease: "easeOut" }} className="relative overflow-hidden rounded-3xl border border-sage/30 bg-white">
-              <img src={images[img]} alt={p.name} className="aspect-square w-full object-cover" data-testid="product-main-image" />
-              <PackBrandTag className="absolute bottom-3 right-3" />
-            </motion.div>
-            {images.length > 1 && (
-              <div className="mt-3 flex gap-2">
-                {images.map((im, i) => (
-                  <button key={i} onClick={() => setImg(i)} className={`h-16 w-16 overflow-hidden rounded-xl border-2 ${i === img ? "border-forest" : "border-transparent"}`}>
-                    <img src={im} alt="" className="h-full w-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+        <div className="grid gap-6 md:grid-cols-2 md:gap-8 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)_minmax(0,300px)] xl:gap-10">
+          <ProductGallery p={p} wished={pdp.wished} onWish={() => pdp.toggleWish(p.slug)} />
 
-          <div>
-            <h1 className="font-serif text-3xl text-charcoal md:text-4xl">{p.name}</h1>
-            {p.odia_name && <p className="mt-1 font-serif text-base italic text-forest/85" data-testid="pdp-odia-name">Odia: {p.odia_name}</p>}
-            <p className="mt-1 text-sm text-charcoal/55">{p.pack_size} · SKU {p.sku}</p>
-            <div className="mt-4 flex items-end gap-3">
-              <span className="text-3xl font-700 text-forest">{inr(p.price)}</span>
-              {p.mrp > p.price && <><span className="text-lg text-charcoal/40 line-through">{inr(p.mrp)}</span><span className="rounded-full bg-amber px-2 py-0.5 text-sm font-700 text-charcoal">{p.discount}% off</span></>}
+          {/* Purchase panel */}
+          <div className="min-w-0" data-testid="pdp-info">
+            <span className="inline-block rounded-md bg-amber/90 px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-nest-charcoal" data-testid="pdp-category-badge">{category}</span>
+            <div className="flex items-start gap-3">
+            <h1 className="mt-3 min-w-0 flex-1 font-display text-[26px] font-extrabold leading-[1.15] tracking-[-0.01em] text-nest-charcoal sm:text-[30px] xl:text-[34px]" data-testid="pdp-name">{p.name}</h1>
+            <button type="button" onClick={() => pdp.toggleWish(p.slug)} aria-label={pdp.wished ? "Remove from wishlist" : "Add to wishlist"} aria-pressed={pdp.wished} data-testid="pdp-wishlist-desktop"
+              className="mt-3 hidden h-11 w-11 shrink-0 items-center justify-center rounded-full border border-nest-sand bg-white text-nest-forest transition-colors duration-150 hover:border-nest-forest md:inline-flex">
+              <Heart className={`h-5 w-5 ${pdp.wished ? "fill-nest-forest" : ""}`} />
+            </button>
             </div>
-            <p className="mt-1 text-xs text-charcoal/50">{t("pdp.inclusiveTax")}</p>
-            <ProductTrustBadges />
+            {p.odia_name && <p className="mt-1 font-serif text-[15px] italic text-nest-forest/85" data-testid="pdp-odia-name">Odia: {p.odia_name}</p>}
+            {p.short_description && <p className="mt-2 max-w-[46ch] text-[15px] leading-relaxed text-nest-charcoal/70" data-testid="pdp-short-description">{p.short_description}</p>}
+
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="pdp-price-block">
+              <span className="font-display text-[30px] font-extrabold leading-none text-nest-charcoal" data-testid="pdp-price">{inr(p.price)}</span>
+              {p.mrp > p.price && <>
+                <span className="text-[16px] text-nest-charcoal/40 line-through" data-testid="pdp-mrp">{inr(p.mrp)}</span>
+                <span className="rounded-md bg-red-700 px-2 py-0.5 text-[11.5px] font-extrabold uppercase text-white" data-testid="pdp-discount">{p.discount}% off</span>
+              </>}
+            </div>
+            <p className="mt-1 text-[12px] text-nest-charcoal/50">Inclusive of all taxes · {p.pack_size}{p.sku ? ` · SKU ${p.sku}` : ""}</p>
+            <CoinsBadge price={p.price} className="mt-1.5" testid="pdp-coins" />
 
             {p.campaign_slug && campaign && (
-              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 0.5 }}
-                className="mt-4 rounded-xl border border-amber/40 bg-amber/10 px-4 py-2.5 text-sm" data-testid="pdp-promo-badge">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 shrink-0 text-amber" />
-                  <span className="font-700 text-charcoal">{campaign.emoji || "🌾"} {campaign.campaign_name} — {p.discount}% OFF</span>
-                </div>
-                {offerEnds(campaign.end_at) && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-xs text-charcoal/60">Offer ends in</span>
-                    <Countdown endIso={campaign.end_at} light={false} />
-                  </div>
-                )}
-              </motion.div>
+              <div className="mt-4 rounded-2xl border border-amber/40 bg-amber/10 px-4 py-2.5 text-[13px]" data-testid="pdp-promo-badge">
+                <p className="flex items-center gap-2 font-bold"><Sparkles className="h-4 w-4 shrink-0 text-amber" />{campaign.emoji || "🌾"} {campaign.campaign_name} — {p.discount}% OFF</p>
+                {offerEnds(campaign.end_at) && <div className="mt-1.5 flex items-center gap-2"><span className="text-[12px] text-nest-charcoal/60">Offer ends in</span><Countdown endIso={campaign.end_at} light={false} /></div>}
+              </div>
             )}
-
             {p.deal?.live && (
-              <div className="mt-4 rounded-xl border border-amber/50 bg-amber/10 px-4 py-2.5 text-sm" data-testid="pdp-deal-live">
-                <span className="font-700 text-charcoal">{p.deal.badge} — {p.deal.discount}% OFF</span>
+              <div className="mt-4 rounded-2xl border border-amber/50 bg-amber/10 px-4 py-2.5 text-[13px]" data-testid="pdp-deal-live">
+                <span className="font-bold">{p.deal.badge} — {p.deal.discount}% OFF</span>
                 <div className="mt-1"><DealClock endsAt={p.deal.ends_at} /></div>
-                <p className="mt-1 text-xs text-charcoal/60">{p.deal.resets_daily ? "This deal price resets at midnight." : "Limited-time deal price."}</p>
               </div>
             )}
-            {p.deal?.ended && (
-              <div className="mt-4 rounded-xl border border-sage/40 bg-charcoal/5 px-4 py-2.5 text-sm" data-testid="pdp-deal-ended">
-                <span className="font-700 text-charcoal/70">Deal ended</span>
-                <p className="mt-1 text-xs text-charcoal/60">This product is now shown at its regular price.</p>
-              </div>
-            )}
-
-            {p.is_combo && (
-              <div className="mt-4 rounded-2xl border border-forest/25 bg-cream/60 p-4" data-testid="pdp-combo-contents">
-                <p className="inline-flex items-center gap-1.5 text-xs font-700 uppercase tracking-wider text-forest"><Boxes className="h-4 w-4 text-amber" />You are buying the complete box</p>
-                <ul className="mt-2 space-y-1">
-                  {String(p.net_quantity || "").split(", ").filter(Boolean).map((item) => (
-                    <li key={item} className="flex items-start gap-1.5 text-sm text-charcoal/75"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber" />{item}</li>
-                  ))}
-                </ul>
-                {p.mrp > p.price && <p className="mt-2 text-sm font-700 text-amber">Bought separately {inr(p.mrp)} — you save {inr(p.mrp - p.price)} ({p.discount}%)</p>}
+            {p.deal?.ended && <p className="mt-4 rounded-2xl bg-nest-sand/50 px-4 py-2.5 text-[13px] text-nest-charcoal/70" data-testid="pdp-deal-ended">Deal ended — now shown at its regular price.</p>}
+            {p.is_combo && p.net_quantity && (
+              <div className="mt-4 rounded-2xl border border-nest-sand bg-white p-4" data-testid="pdp-combo-contents">
+                <p className="inline-flex items-center gap-1.5 text-[12px] font-extrabold uppercase tracking-wide text-nest-forest"><Boxes className="h-4 w-4" />What's in the box</p>
+                <ul className="mt-2 space-y-1 text-[13.5px]">{String(p.net_quantity).split(", ").map((x) => <li key={x}>• {x}</li>)}</ul>
               </div>
             )}
 
-            {/* PACK SIZE PICKER — each size is its own SKU with its own price and stock */}
-            {d.variants?.length > 1 && (
-              <div className="mt-5" data-testid="pack-size-picker">
-                <p className="text-xs font-700 uppercase tracking-wider text-forest">{t("pdp.packSize")}</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {d.variants.map((v) => {
-                    const on = v.slug === p.slug;
-                    const out = v.out_of_stock || v.stock <= 0;
-                    return (
-                      <button key={v.slug} onClick={() => switchVariant(v.slug)} disabled={out || !!switching}
-                        data-testid={`pack-option-${v.slug}`} aria-pressed={on}
-                        className={`relative rounded-2xl border px-4 py-2.5 text-left transition-all disabled:cursor-not-allowed disabled:opacity-45
-                          ${on ? "border-forest bg-forest/5 ring-2 ring-forest/30" : "border-sage/50 bg-white hover:border-forest"}`}>
-                        <span className="block text-sm font-700 text-charcoal">{v.pack_size}</span>
-                        <span className="block text-xs font-600 text-forest">{inr(v.price)}</span>
-                        {out && <span className="block text-[10px] font-600 text-destructive">Out of stock</span>}
-                        {switching === v.slug && <Loader2 className="absolute right-1.5 top-1.5 h-3 w-3 animate-spin text-forest" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-2 text-[11px] text-charcoal/50">Prices and stock are per pack size. SKU {p.sku}.</p>
-              </div>
-            )}
+            <VariantSelector variants={d.variants} current={p.slug} switching={switching} onSelect={switchVariant} />
 
-            <div className="mt-4"><TrustBadges badges={p.badges} max={6} /></div>
-            <p className={`mt-3 inline-flex items-center gap-1.5 text-sm font-600 ${soldOut ? "text-destructive" : "text-forest"}`}><BadgeCheck className="h-4 w-4" />{stockLabel}</p>
-            <p className="mt-4 text-charcoal/75">{p.description}</p>
+            <p className={`mt-4 inline-flex items-center gap-1.5 text-[13.5px] font-bold ${soldOut ? "text-red-700" : lowStock ? "text-amber" : "text-nest-forest"}`} data-testid="pdp-stock">
+              <BadgeCheck className="h-4 w-4" />{soldOut ? "Out of stock" : lowStock ? `Only ${p.stock} left` : "In stock"}
+            </p>
 
-            {/* Desktop/tablet actions — qty, Add to Cart, Buy Now and wishlist share one row and one
-                height, so nothing sits half a step out of line. On mobile these are hidden: the pinned
-                bottom bar is the single set of actions, never a duplicate. */}
-            <div ref={actionsRef} className="mt-6 hidden items-stretch gap-3 lg:flex">
-              <div className="flex h-12 shrink-0 items-center gap-3 rounded-full border border-sage/50 px-3">
-                <button onClick={() => setQty(Math.max(1, qty - 1))} data-testid="qty-dec" aria-label="Decrease quantity" className="text-forest"><Minus className="h-4 w-4" /></button>
-                <span className="w-6 text-center font-600" data-testid="qty-value">{qty}</span>
-                <button onClick={() => setQty(qty + 1)} data-testid="qty-inc" aria-label="Increase quantity" className="text-forest"><Plus className="h-4 w-4" /></button>
-              </div>
-              <button onClick={() => add(p.slug, qty)} disabled={soldOut} data-testid="pdp-add-to-cart"
-                className="inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-forest px-6 font-600 text-cream hover:bg-forest/90 disabled:bg-charcoal/30">
-                <ShoppingBag className="h-4 w-4 shrink-0" /><span className="truncate">{t("common.addToCart")}</span>
-              </button>
-              <button onClick={buyNow} disabled={soldOut} data-testid="pdp-buy-now"
-                className="inline-flex h-12 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-full bg-amber px-6 font-700 text-charcoal hover:bg-amber/90 disabled:bg-charcoal/30">{t("common.buyNow")}</button>
-              <WishlistButton slug={p.slug} />
-            </div>
-
-            {/* serviceability */}
-            <div className="mt-6 rounded-2xl border border-sage/30 bg-white p-4">
-              <p className="flex items-center gap-2 text-sm font-600 text-forest"><Truck className="h-4 w-4" />{t("pdp.checkDelivery")}</p>
-              <div className="mt-2 flex gap-2">
-                <input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit PIN" data-testid="pdp-pin-input" className="w-36 rounded-full border border-sage/50 px-4 py-2 text-sm outline-none focus:border-forest" />
-                <button onClick={checkPin} data-testid="pdp-pin-check" className="rounded-full bg-forest px-4 py-2 text-sm font-600 text-cream">{t("pdp.check")}</button>
-              </div>
-              {serv && <p className={`mt-2 text-sm ${serv.serviceable ? "text-forest" : "text-destructive"}`} data-testid="pdp-serviceability-msg">{serv.message}{serv.serviceable && serv.cod ? " · Cash on Delivery available." : ""}</p>}
-            </div>
-
-            {/* details tabs */}
-            <Tabs defaultValue="ingredients" className="mt-6">
-              <TabsList className="flex w-full flex-wrap justify-start gap-1 bg-transparent p-0">
-                {["ingredients", "nutrition", "details", "storage", "origin"].map((k) => (
-                  <TabsTrigger key={k} value={k} data-testid={`pdp-tab-${k}`} className="rounded-full capitalize data-[state=active]:bg-forest data-[state=active]:text-cream">{t(`pdp.${k}`) === `pdp.${k}` ? (k.charAt(0).toUpperCase() + k.slice(1)) : t(`pdp.${k}`)}</TabsTrigger>
-                ))}
-              </TabsList>
-              <TabsContent value="ingredients" className="pt-3 text-sm text-charcoal/75">
-                {p.ingredients || <span className="text-charcoal/50">Ingredient details for this pack are being updated.</span>}
-              </TabsContent>
-              <TabsContent value="nutrition" className="pt-3">
-                {(p.nutrition && p.nutrition.length > 0) ? (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {p.nutrition.map((n) => <div key={n.label} className="rounded-xl bg-cream p-3 text-center"><p className="text-xs text-charcoal/55">{n.label}</p><p className="font-700 text-forest">{n.value}</p></div>)}
-                  </div>
-                ) : <p className="text-sm text-charcoal/50">Nutrition values for this pack are being updated.</p>}
-                <p className="mt-2 text-xs text-charcoal/50">Values are indicative per 100g and can be part of a balanced diet.</p>
-              </TabsContent>
-              <TabsContent value="details" className="pt-3" data-testid="pdp-details-content">
-                <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-                  {[
-                    ["Pack size", p.pack_size],
-                    ["Net quantity", p.net_quantity],
-                    ["SKU", p.sku],
-                    ["Shelf life", p.shelf_life],
-                    ["Country of origin", p.country_of_origin],
-                    ["Sourcing belt", p.origin_region],
-                    ["Marketed / packed by", p.manufacturer],
-                    ["FSSAI", p.fssai_number],
-                    ["Certification", (p.organic_status && p.certification) ? `${p.certification}${p.certification_number ? ` · ${p.certification_number}` : ""}` : "Not independently certified; see sourcing details"],
-                    ["Suggested use", p.product_type || p.short_description],
-                  ].filter(([, v]) => v).map(([k, v]) => (
-                    <div key={k} className="flex flex-col gap-0.5 border-b border-sage/20 py-1.5">
-                      <dt className="text-xs font-700 uppercase tracking-wider text-charcoal/55">{k}</dt>
-                      <dd className="text-charcoal/80">{v}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {!p.organic_status && (
-                  <p className="mt-3 rounded-xl bg-cream/60 px-3 py-2 text-[11px] leading-relaxed text-charcoal/60">
-                    We only display an organic certification badge when the certifying body and certificate number
-                    for this product are recorded with us. Where that data is not yet in place, the product is
-                    described simply as what it is, without any organic claim.
-                  </p>
-                )}
-              </TabsContent>
-              <TabsContent value="storage" className="pt-3 text-sm text-charcoal/75">
-                {p.storage || <span className="text-charcoal/50">Store in an airtight container in a cool, dry place away from sunlight.</span>}
-                {p.shelf_life && <p className="mt-2 text-xs text-charcoal/55">Best within {p.shelf_life.toLowerCase()}.</p>}
-              </TabsContent>
-              <TabsContent value="origin" className="pt-3 text-sm text-charcoal/75" data-testid="pdp-origin-copy">
-                {p.origin}{p.origin_region && !String(p.origin || "").includes(p.origin_region) ? ` Sourcing belt: ${p.origin_region}.` : ""}
-              </TabsContent>
-            </Tabs>
+            <div ref={actionsRef}><PurchaseButtons pdp={pdp} p={p} soldOut={soldOut} /></div>
+            {soldOut && <p className="mt-2 text-[12.5px] text-nest-charcoal/60" data-testid="pdp-soldout-note">This pack size is currently unavailable{d.variants?.length > 1 ? " — try another size above" : ""}.</p>}
+            <DeliveryCheck />
+            <TrustRow />
           </div>
+
+          <div className="hidden xl:block"><OriginStory p={p} /></div>
         </div>
 
-        {/* RATINGS & REVIEWS — verified buyers only */}
-        <ProductReviews slug={p.slug} onRatingChange={(s) => setD((prev) => (prev && prev.product ? { ...prev, product: { ...prev.product, rating: s.average, rating_count: s.count } } : prev))} />
+        <div className="mt-10 xl:hidden"><OriginStory p={p} layout="wide" /></div>
 
-        {/* RECIPES USING THIS PRODUCT */}
-        {d.related_recipes?.length > 0 && (
-          <div className="mt-16">
-            <h2 className="font-serif text-2xl text-charcoal">{t("pdp.recipesUsing")}</h2>
-            <p className="mt-1 text-sm text-charcoal/60">Sign in to view full recipes.</p>
-            <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4">
-              {d.related_recipes.map((r) => <RecipeCard key={r.slug} r={r} locked={!isAuthed} />)}
-            </div>
-          </div>
-        )}
+        <section className="mt-12 md:mt-16" aria-labelledby="pdp-info-heading">
+          <h2 id="pdp-info-heading" className="mb-5 font-display text-[24px] font-extrabold md:text-[28px]">Product Information</h2>
+          <ProductInfoAccordion p={p} />
+        </section>
 
-        {/* RELATED PRODUCTS */}
-        {d.related_products?.length > 0 && (
-          <div className="mt-16">
-            <h2 className="font-serif text-2xl text-charcoal">{t("pdp.youMayLike")}</h2>
-            <div className={`mt-5 ${PRODUCT_GRID}`} data-testid="related-products-grid">{d.related_products.map((rp) => <ProductCard key={rp.slug} p={rp} />)}</div>
-          </div>
-        )}
+        <WaysToUse p={p} recipes={d.related_recipes} locked={!pdp.isAuthed} />
+
+        <div className="[&>section]:mt-14">
+          <ProductReviews slug={p.slug} onRatingChange={(s) => setD((prev) => (prev?.product ? { ...prev, product: { ...prev.product, rating: s.average, rating_count: s.count } } : prev))} />
+        </div>
+
+        <RelatedProducts items={d.related_products} />
+        <div className="h-14 md:h-20" />
       </Container>
 
-      {/* Pinned mobile action bar — the only Add to Cart / Buy Now on mobile, always reachable while
-          the page content scrolls behind it. Shows the live price for the selected pack size and qty. */}
-      <div data-testid="mobile-sticky-bar"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-sage/40 bg-cream/95 px-3 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgba(0,0,0,0.10)] backdrop-blur lg:hidden">
-        <div className="flex items-center justify-between gap-2">
+      {/* Sticky purchase bar (< lg), only while the in-page controls are off-screen */}
+      <div data-testid="mobile-sticky-bar" aria-hidden={!barVisible}
+        className={`fixed inset-x-0 bottom-0 z-40 border-t border-nest-sand bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_rgba(37,41,35,0.08)] backdrop-blur transition-transform duration-200 lg:hidden ${barVisible ? "translate-y-0" : "pointer-events-none translate-y-full"}`}>
+        <div className="mx-auto flex max-w-xl items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] leading-tight text-charcoal/55" data-testid="sticky-bar-pack">{p.pack_size}{qty > 1 ? ` × ${qty}` : ""}</p>
-            <p className="flex items-baseline gap-1.5 leading-none">
-              <span className="text-base font-800 text-forest" data-testid="sticky-bar-price">{inr(p.price * qty)}</span>
-              {p.mrp > p.price && <span className="text-[11px] text-charcoal/40 line-through">{inr(p.mrp * qty)}</span>}
-            </p>
+            <p className="truncate text-[11.5px] text-nest-charcoal/55" data-testid="sticky-bar-pack">{p.pack_size}{pdp.qty > 1 ? ` × ${pdp.qty}` : ""}</p>
+            <p className="font-display text-[19px] font-extrabold leading-tight text-nest-charcoal" data-testid="sticky-bar-price">{inr(p.price * pdp.qty)}</p>
           </div>
-          <div className="flex h-9 shrink-0 items-center gap-2 rounded-full border border-sage/50 bg-white px-2.5">
-            <button onClick={() => setQty(Math.max(1, qty - 1))} data-testid="sticky-qty-dec" aria-label="Decrease quantity" className="text-forest"><Minus className="h-3.5 w-3.5" /></button>
-            <span className="w-4 text-center text-sm font-600" data-testid="sticky-qty-value">{qty}</span>
-            <button onClick={() => setQty(qty + 1)} data-testid="sticky-qty-inc" aria-label="Increase quantity" className="text-forest"><Plus className="h-3.5 w-3.5" /></button>
-          </div>
-        </div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <button onClick={() => add(p.slug, qty)} disabled={soldOut} data-testid="sticky-bar-add-to-cart"
-            className="inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-full bg-forest px-3 text-[13px] font-700 leading-none text-cream disabled:bg-charcoal/30">
-            <ShoppingBag className="h-4 w-4 shrink-0" /><span className="truncate">{t("common.addToCart")}</span>
+          <button type="button" onClick={() => pdp.buyNow(p.slug)} disabled={soldOut} tabIndex={barVisible ? 0 : -1} data-testid="sticky-bar-buy-now"
+            className="hidden h-12 shrink-0 items-center rounded-full border-[1.5px] border-nest-forest px-4 text-[14px] font-bold text-nest-forest disabled:opacity-40 min-[400px]:inline-flex">Buy Now</button>
+          <button type="button" onClick={() => pdp.addToCart(p.slug)} disabled={soldOut || pdp.adding} tabIndex={barVisible ? 0 : -1} data-testid="sticky-bar-add-to-cart"
+            className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-nest-forest px-5 text-[14.5px] font-bold text-white transition-transform duration-150 active:scale-[0.98] disabled:bg-nest-charcoal/30">
+            {pdp.adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}{soldOut ? "Out of Stock" : pdp.added ? "Added" : "Add to Cart"}
           </button>
-          <button onClick={buyNow} disabled={soldOut} data-testid="sticky-bar-buy-now"
-            className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full bg-amber px-4 text-[13px] font-700 leading-none text-charcoal disabled:bg-charcoal/30">{t("common.buyNow")}</button>
         </div>
       </div>
-    </Section>
+    </div>
   );
 }
 
-function WishlistButton({ slug }) {
-  const { isAuthed } = useAuth();
-  const navigate = useLangNavigate();
-  const addWish = async () => {
-    if (!isAuthed) return navigate("/auth");
-    try { await api.post("/me/wishlist", { product_slug: slug }); toast.success("Added to wishlist"); }
-    catch (e) { toast.error(apiError(e)); }
-  };
-  return <button onClick={addWish} data-testid="pdp-wishlist" aria-label="Add to wishlist" className="rounded-full border border-sage/50 p-3 text-forest hover:bg-white"><Heart className="h-5 w-5" /></button>;
+function PdpSkeleton() {
+  return (
+    <div data-testid="pdp-loading"><Container className="pt-6">
+      <div className="grid animate-pulse gap-8 md:grid-cols-2">
+        <div className="aspect-square rounded-[26px] bg-nest-sand/60" />
+        <div className="space-y-4">
+          <div className="h-5 w-28 rounded bg-nest-sand/60" /><div className="h-9 w-3/4 rounded bg-nest-sand/60" />
+          <div className="h-4 w-2/3 rounded bg-nest-sand/50" /><div className="h-8 w-40 rounded bg-nest-sand/60" />
+          <div className="grid grid-cols-3 gap-2.5"><div className="h-14 rounded-2xl bg-nest-sand/50" /><div className="h-14 rounded-2xl bg-nest-sand/50" /><div className="h-14 rounded-2xl bg-nest-sand/50" /></div>
+          <div className="h-12 rounded-full bg-nest-sand/60" />
+        </div>
+      </div>
+    </Container></div>
+  );
 }
