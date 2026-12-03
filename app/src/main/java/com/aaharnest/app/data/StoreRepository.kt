@@ -1,8 +1,15 @@
 package com.aaharnest.app.data
 
 import android.content.Context
+import com.aaharnest.app.BuildConfig
 import com.aaharnest.app.data.remote.AaharNestApiClient
+import com.aaharnest.app.data.remote.AaharNestApiService
+import com.aaharnest.app.data.remote.ApiAuthCheckResponse
+import com.aaharnest.app.data.remote.ApiEmailRequest
 import com.aaharnest.app.data.remote.ApiLoginRequest
+import com.aaharnest.app.data.remote.ApiOtpVerifyRequest
+import com.aaharnest.app.data.remote.ApiPasswordResetRequest
+import com.aaharnest.app.data.remote.ApiUserDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,7 +29,9 @@ import kotlin.math.max
 
 class StoreRepository(context: Context) {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val apiClient = AaharNestApiClient.getInstance(appContext)
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -214,74 +226,282 @@ class StoreRepository(context: Context) {
         mutate { s -> s.copy(profile = profile) }
     }
 
+    fun resolvedBackendBaseUrl(): String =
+        _state.value.authSession.backendBaseUrl.ifBlank { BuildConfig.AAHARNEST_API_BASE_URL }
+
     fun updateBackendBaseUrl(baseUrl: String) {
         mutate { s ->
             s.copy(authSession = s.authSession.copy(backendBaseUrl = baseUrl.trim()))
         }
     }
 
-    suspend fun verifyBackendHealth(baseUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        val service = AaharNestApiClient.create(baseUrl)
-            ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid FastAPI HTTPS base URL."))
-        runCatching {
-            val response = service.health()
-            if (response.isSuccessful) {
-                "Connected to AaharNest FastAPI (${response.body()?.status ?: "ok"})"
-            } else {
-                throw IllegalStateException("Backend returned HTTP ${response.code()}")
-            }
+    private fun friendlyException(err: Throwable): IllegalStateException {
+        val msg = when (err) {
+            is UnknownHostException, is ConnectException ->
+                "Unable to reach AaharNest server. Check your internet connection."
+            is SocketTimeoutException ->
+                "The AaharNest server is waking up or timed out. Please try again."
+            else -> err.message?.takeIf { it.isNotBlank() } ?: "Unable to complete request. Please try again."
         }
+        return IllegalStateException(msg)
     }
 
-    /**
-     * Authenticates strictly against the configured FastAPI backend.
-     * Admin privileges are granted ONLY when verified by the backend response role.
-     */
-    suspend fun signInWithBackend(email: String, password: String): Result<AuthSession> = withContext(Dispatchers.IO) {
-        val baseUrl = _state.value.authSession.backendBaseUrl
-        val service = AaharNestApiClient.create(baseUrl)
-            ?: return@withContext Result.failure(
-                IllegalStateException("Configure your FastAPI server URL in Account Settings before signing in.")
-            )
-        runCatching {
-            val response = service.login(ApiLoginRequest(email.trim(), password))
-            val body = response.body()
-            if (!response.isSuccessful || body == null) {
-                throw IllegalStateException("Sign-in failed (HTTP ${response.code()}).")
-            }
-            val verifiedRole = if (body.role.equals("admin", ignoreCase = true)) {
-                UserRole.ADMIN
-            } else {
-                UserRole.CUSTOMER
-            }
-            val session = AuthSession(
-                isSignedIn = true,
-                email = body.email,
-                role = verifiedRole,
-                backendBaseUrl = baseUrl
-            )
-            mutate { s ->
-                s.copy(
-                    authSession = session,
-                    profile = s.profile.copy(
-                        displayName = body.name.ifBlank { s.profile.displayName },
-                        email = body.email
-                    )
+    private fun applyAuthenticatedUser(baseUrl: String, user: ApiUserDto): AuthSession {
+        val verifiedRole = if (user.role.equals("admin", ignoreCase = true)) {
+            UserRole.ADMIN
+        } else {
+            UserRole.CUSTOMER
+        }
+        val resolvedName = user.displayName.ifBlank { user.name }
+        val session = AuthSession(
+            isSignedIn = true,
+            email = user.email,
+            role = verifiedRole,
+            backendBaseUrl = baseUrl
+        )
+        mutate { s ->
+            s.copy(
+                authSession = session,
+                profile = s.profile.copy(
+                    displayName = resolvedName.ifBlank { s.profile.displayName },
+                    email = user.email.ifBlank { s.profile.email },
+                    mobile = user.mobile.ifBlank { s.profile.mobile },
+                    city = user.city.ifBlank { s.profile.city }
                 )
-            }
-            session
+            )
         }
+        return session
     }
 
-    fun signOut() {
+    private fun clearLocalSession(clearCookies: Boolean) {
+        if (clearCookies) {
+            apiClient.cookieStore.clearAll()
+        }
         mutate { s ->
             s.copy(
                 authSession = s.authSession.copy(
                     isSignedIn = false,
                     email = "",
                     role = UserRole.CUSTOMER
-                )
+                ),
+                profile = UserProfile()
             )
+        }
+    }
+
+    private suspend fun fetchValidatedCurrentUser(
+        service: AaharNestApiService,
+        baseUrl: String,
+        fallbackUser: ApiUserDto? = null
+    ): AuthSession {
+        val meResponse = service.me()
+        if (meResponse.code() == 401) {
+            clearLocalSession(clearCookies = true)
+            throw IllegalStateException("Your session could not be verified. Please sign in again.")
+        }
+        val verifiedUser = if (meResponse.isSuccessful) {
+            meResponse.body()?.user
+        } else {
+            null
+        } ?: fallbackUser
+
+        if (verifiedUser == null || verifiedUser.email.isBlank()) {
+            clearLocalSession(clearCookies = true)
+            throw IllegalStateException("Unable to load your account profile from the server.")
+        }
+        return applyAuthenticatedUser(baseUrl, verifiedUser)
+    }
+
+    /**
+     * Restores the persisted Keystore-encrypted session cookie and validates it via GET /api/auth/me.
+     * Clears stale local auth data if the backend returns 401.
+     */
+    suspend fun restoreSession(): Boolean = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl) ?: run {
+            clearLocalSession(clearCookies = false)
+            return@withContext false
+        }
+        return@withContext try {
+            val response = service.me()
+            val user = response.body()?.user
+            if (response.isSuccessful && user != null && user.email.isNotBlank()) {
+                applyAuthenticatedUser(baseUrl, user)
+                true
+            } else if (response.code() == 401) {
+                clearLocalSession(clearCookies = true)
+                false
+            } else {
+                // Backend temporarily sleeping/unavailable (e.g. 502/503): keep cookies intact, stay unauthenticated until verified.
+                mutate { s -> s.copy(authSession = s.authSession.copy(isSignedIn = false)) }
+                false
+            }
+        } catch (_: Throwable) {
+            mutate { s -> s.copy(authSession = s.authSession.copy(isSignedIn = false)) }
+            false
+        }
+    }
+
+    suspend fun verifyBackendHealth(baseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val targetUrl = baseUrl.trim().ifBlank { resolvedBackendBaseUrl() }
+        val service = apiClient.create(targetUrl)
+            ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid HTTPS backend URL."))
+        runCatching {
+            val response = service.health()
+            if (response.isSuccessful) {
+                val envLabel = response.body()?.env?.takeIf { it.isNotBlank() } ?: "live"
+                "Connected to AaharNest API (${response.body()?.status ?: "ok"} · $envLabel)"
+            } else {
+                throw IllegalStateException(
+                    AaharNestApiClient.parseErrorMessage(
+                        response.errorBody()?.string(),
+                        response.code(),
+                        "Backend returned HTTP ${response.code()}"
+                    )
+                )
+            }
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun checkEmail(email: String): Result<ApiAuthCheckResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.checkEmail(ApiEmailRequest(email.trim()))
+            val body = response.body()
+            if (!response.isSuccessful || body == null) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to check email."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            body
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun requestOtp(email: String): Result<String> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.requestOtp(ApiEmailRequest(email.trim()))
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to send verification code."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body()?.message?.ifBlank { null }
+                ?: "6-digit verification code sent to ${email.trim()}"
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun verifyOtp(email: String, code: String, name: String?): Result<AuthSession> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
+            val response = service.verifyOtp(ApiOtpVerifyRequest(email.trim(), code.trim(), cleanName))
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Code verification failed."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            fetchValidatedCurrentUser(service, baseUrl, response.body()?.user)
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun signInWithPassword(email: String, password: String): Result<AuthSession> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.login(ApiLoginRequest(email.trim(), password))
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Invalid email or password."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            fetchValidatedCurrentUser(service, baseUrl, response.body()?.user)
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun forgotPassword(email: String): Result<String> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.forgotPassword(ApiEmailRequest(email.trim()))
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to request password reset code."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body()?.message?.ifBlank { null }
+                ?: "If an account exists, a reset code was emailed to ${email.trim()}."
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun resetPassword(email: String, code: String, newPassword: String): Result<String> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.resetPassword(
+                ApiPasswordResetRequest(email.trim(), code.trim(), newPassword)
+            )
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to reset password."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body()?.message?.ifBlank { null }
+                ?: "Password updated. Please sign in."
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun signOut(allDevices: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+        var backendError: String? = null
+        try {
+            if (service != null) {
+                val response = if (allDevices) service.logoutAll() else service.logout()
+                if (!response.isSuccessful && response.code() != 401) {
+                    backendError = AaharNestApiClient.parseErrorMessage(
+                        response.errorBody()?.string(),
+                        response.code(),
+                        "Signed out locally."
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            backendError = "Signed out locally (server unreachable)."
+        } finally {
+            clearLocalSession(clearCookies = true)
+        }
+        if (backendError != null) {
+            Result.success(backendError)
+        } else {
+            Result.success(if (allDevices) "Signed out of all devices." else "Signed out.")
         }
     }
 

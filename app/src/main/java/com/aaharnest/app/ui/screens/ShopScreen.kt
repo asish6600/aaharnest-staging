@@ -109,7 +109,7 @@ fun ShopScreen(
     onToggleWishlist: (Product) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val coreCategories = remember { CatalogData.coreCategories }
+    val coreCategories = remember { CatalogData.categories }
 
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var selectedCategory by remember(initialCategorySlug) { mutableStateOf(initialCategorySlug) }
@@ -223,7 +223,7 @@ fun ShopScreen(
                     }
                     items(coreCategories, key = { it.slug }) { cat ->
                         CategoryPillChip(
-                            label = cat.name,
+                            label = cat.shortName,
                             selected = selectedCategory == cat.slug,
                             onClick = { selectedCategory = if (selectedCategory == cat.slug) null else cat.slug },
                             tag = "shop_cat_${cat.slug}"

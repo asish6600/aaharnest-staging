@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aaharnest.app.data.Address
@@ -122,8 +121,8 @@ fun AccountScreen(
     onCancelOrder: (String) -> Unit,
     onUpdateBackendUrl: (String) -> Unit,
     onTestBackend: (String, (String) -> Unit) -> Unit,
-    onSignInBackend: (String, String, (Boolean, String) -> Unit) -> Unit,
-    onSignOutBackend: () -> Unit,
+    onSignOutBackend: (allDevices: Boolean) -> Unit,
+    onOpenAuth: () -> Unit,
     onOpenBuildBox: () -> Unit,
     onOpenWishlist: () -> Unit,
     modifier: Modifier = Modifier
@@ -230,6 +229,49 @@ fun AccountScreen(
                                 onClick = onOpenWishlist,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+            }
+
+            // Sign-In prompt when browsing as guest
+            if (!session.isSignedIn) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = SageSurface),
+                        border = BorderStroke(1.dp, SoftSage),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Sign in to AaharNest",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    color = DeepForest
+                                )
+                                Text(
+                                    text = "Use your web account credentials to sync orders and profile.",
+                                    fontSize = 12.sp,
+                                    color = MutedSageText
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Button(
+                                onClick = onOpenAuth,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = HarvestGold, contentColor = DeepForest),
+                                modifier = Modifier.testTag("account_open_auth_btn")
+                            ) {
+                                Text("Sign In", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
                         }
                     }
                 }
@@ -493,7 +535,7 @@ fun AccountScreen(
                             session = session,
                             onSaveUrl = onUpdateBackendUrl,
                             onTestConnection = onTestBackend,
-                            onSignIn = onSignInBackend,
+                            onOpenAuth = onOpenAuth,
                             onSignOut = onSignOutBackend
                         )
                     }
@@ -773,12 +815,12 @@ private fun BackendConnectionCard(
     session: com.aaharnest.app.data.AuthSession,
     onSaveUrl: (String) -> Unit,
     onTestConnection: (String, (String) -> Unit) -> Unit,
-    onSignIn: (String, String, (Boolean, String) -> Unit) -> Unit,
-    onSignOut: () -> Unit
+    onOpenAuth: () -> Unit,
+    onSignOut: (allDevices: Boolean) -> Unit
 ) {
-    var serverUrl by remember(session.backendBaseUrl) { mutableStateOf(session.backendBaseUrl) }
-    var email by remember(session.email) { mutableStateOf(session.email) }
-    var password by remember { mutableStateOf("") }
+    var serverUrl by remember(session.backendBaseUrl) {
+        mutableStateOf(session.backendBaseUrl.ifBlank { com.aaharnest.app.BuildConfig.AAHARNEST_API_BASE_URL })
+    }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     Card(
@@ -793,14 +835,14 @@ private fun BackendConnectionCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "AaharNest FastAPI Backend",
+                text = "AaharNest Backend Configuration",
                 fontFamily = PlayfairDisplay,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
                 color = CharcoalText
             )
             Text(
-                text = "Connect to your production AaharNest FastAPI server for synced orders, Razorpay signature verification, and role-authenticated sessions. No provider secrets are stored in this app.",
+                text = "Uses your configured AaharNest FastAPI backend for authentication, CSRF verification, and persisted session cookies.",
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 color = MutedSageText
@@ -808,11 +850,13 @@ private fun BackendConnectionCard(
             OutlinedTextField(
                 value = serverUrl,
                 onValueChange = { serverUrl = it },
-                label = { Text("FastAPI Base URL (HTTPS)") },
-                placeholder = { Text("https://api.aaharnest.in") },
+                label = { Text("API Base URL (HTTPS)") },
+                placeholder = { Text("https://api.aaharnest.com") },
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_api_url_input")
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -842,51 +886,46 @@ private fun BackendConnectionCard(
                 Surface(color = SageSurface, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("Signed in: ${session.email}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = DeepForest)
-                        Text("Backend Role: ${session.role.name}", fontSize = 12.sp, color = PrimaryGreen)
+                        Text("Role: ${session.role.name}", fontSize = 12.sp, color = PrimaryGreen)
                     }
                 }
                 OutlinedButton(
-                    onClick = onSignOut,
+                    onClick = { onSignOut(false) },
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, DangerRed),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_sign_out_btn")
                 ) {
                     Text("Sign Out", color = DangerRed, fontWeight = FontWeight.SemiBold)
                 }
+                OutlinedButton(
+                    onClick = { onSignOut(true) },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_sign_out_all_btn")
+                ) {
+                    Text("Sign Out of All Devices", color = DangerRed, fontWeight = FontWeight.Medium)
+                }
             } else {
-                Text("Account Sign-In", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = CharcoalText)
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Text("Not signed in", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = CharcoalText)
+                Text(
+                    text = "Sign in or create an account with your email via OTP or password.",
+                    fontSize = 12.5.sp,
+                    color = MutedSageText
                 )
                 Button(
-                    onClick = {
-                        onSignIn(email, password) { _, msg ->
-                            statusMessage = msg
-                            password = ""
-                        }
-                    },
-                    enabled = email.isNotBlank() && password.isNotBlank(),
+                    onClick = onOpenAuth,
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepForest),
+                    colors = ButtonDefaults.buttonColors(containerColor = HarvestGold, contentColor = DeepForest),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
+                        .testTag("settings_sign_in_btn")
                 ) {
-                    Text("Sign In via Backend", fontWeight = FontWeight.Bold)
+                    Text("Sign In / Create Account", fontWeight = FontWeight.Bold)
                 }
             }
 

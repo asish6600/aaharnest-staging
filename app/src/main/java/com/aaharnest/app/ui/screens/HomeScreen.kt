@@ -18,13 +18,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +72,16 @@ import com.aaharnest.app.ui.theme.SageSurface
 import com.aaharnest.app.ui.theme.SoftSage
 import com.aaharnest.app.ui.theme.WarmBorder
 import com.aaharnest.app.ui.theme.WarmCream
+import kotlinx.coroutines.delay
+
+private data class HeroSlideSpec(
+    val badge: String,
+    val title: String,
+    val subtitle: String,
+    val imageUri: String,
+    val primaryCta: String,
+    val targetCategorySlug: String? = null
+)
 
 @Composable
 fun HomeScreen(
@@ -81,12 +95,56 @@ fun HomeScreen(
     onToggleWishlist: (Product) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val coreCategories = remember { CatalogData.coreCategories }
+    val allCategories = remember { CatalogData.categories }
     val todaysDeals = remember { CatalogData.todaysDeals() }
     val comboPacks = remember { CatalogData.combos }
-    val bestSellers = remember { CatalogData.bestSellers() }
+    val topSellers = remember { CatalogData.bestSellers() }
     val popularProducts = remember { CatalogData.popularProducts().take(6) }
     val odishaStaples = remember { CatalogData.featuredOdishaStaples() }
+
+    val heroSlides = remember {
+        listOf(
+            HeroSlideSpec(
+                badge = "AAHARNEST LAUNCH OFFER · FLAT 20% OFF",
+                title = "Celebrate Tradition,\nChoose Health",
+                subtitle = "Wholesome millets, dals, spices and cold-pressed oils delivered across India.",
+                imageUri = "file:///android_asset/m/hero-960.webp",
+                primaryCta = "Shop the 20% Offer"
+            ),
+            HeroSlideSpec(
+                badge = "FROM ODISHA'S KITCHENS",
+                title = "Know your food.\nChoose with confidence.",
+                subtitle = "Honest sourcing, transparent ingredients and traditional pantry staples.",
+                imageUri = "file:///android_asset/m/b_konark-1080.webp",
+                primaryCta = "Browse the full Shop"
+            ),
+            HeroSlideSpec(
+                badge = "MILLETS & WHOLEGRAINS",
+                title = "Ancient Grains,\nEveryday Goodness",
+                subtitle = "Mandia, foxtail, little, kodo, bajra and jowar — stone-milled and whole.",
+                imageUri = "file:///android_asset/m/b_millets-1080.webp",
+                primaryCta = "Explore Millets",
+                targetCategorySlug = "organic-millets-grains"
+            ),
+            HeroSlideSpec(
+                badge = "SPICES & COLD-PRESSED OILS",
+                title = "Kandhamal Haldi.\nKachi Ghani Oil.",
+                subtitle = "Single-origin spices and wood-pressed oils packed to preserve natural aroma.",
+                imageUri = "file:///android_asset/m/b_oils-1080.webp",
+                primaryCta = "Explore Oils",
+                targetCategorySlug = "cold-pressed-oils"
+            )
+        )
+    }
+
+    val pagerState = rememberPagerState(pageCount = { heroSlides.size })
+    LaunchedEffect(pagerState) {
+        while (true) {
+            delay(5000)
+            val next = (pagerState.currentPage + 1) % heroSlides.size
+            pagerState.animateScrollToPage(next)
+        }
+    }
 
     val cartQtyBySlug = remember(storeState.cart) {
         storeState.cart.groupBy { it.productSlug }.mapValues { (_, list) -> list.sumOf { it.quantity } }
@@ -100,162 +158,73 @@ fun HomeScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Clean Search Bar Shortcut
+        // 1. Search Bar matching the web header search placeholder
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(99.dp),
                 color = PureWhite,
                 border = BorderStroke(1.dp, WarmBorder),
                 shadowElevation = 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(99.dp))
                     .clickable(onClick = onOpenSearch)
                     .testTag("home_search_bar")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp),
+                        .padding(start = 14.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = null,
                         tint = MutedSageText,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Text(
-                        text = "Search millets, dals, oils, spices...",
-                        fontSize = 14.sp,
+                        text = "Search for millets, flours, spices, oils, snacks and more…",
+                        fontSize = 13.sp,
                         color = MutedSageText,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-            }
-        }
-
-        // 2. Editorial Hero Banner (real AaharNest pantry bowls photo — zero produce)
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = DeepForest),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(236.dp)
-                    .testTag("home_hero_banner")
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AssetImage(
-                        uri = "file:///android_asset/m/hero-960.webp",
-                        contentDescription = "AaharNest traditional grains, dals and spices",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    0.0f to DeepForest.copy(alpha = 0.94f),
-                                    0.62f to DeepForest.copy(alpha = 0.78f),
-                                    1.0f to DeepForest.copy(alpha = 0.28f)
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                    Surface(
+                        color = DeepForest,
+                        shape = RoundedCornerShape(99.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth(0.84f)) {
-                            Surface(
-                                color = SoftSage.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(1.dp, SoftSage.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = "FROM ODISHA'S KITCHENS",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
-                                    color = SoftSage,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = "Know your food.\nChoose with confidence.",
-                                fontFamily = PlayfairDisplay,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp,
-                                lineHeight = 29.sp,
-                                color = PureWhite
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Unpolished millets, traditional dals, stone-ground flours, single-origin spices and wood-pressed oils.",
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                color = PureWhite.copy(alpha = 0.86f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { onOpenShop(null, false) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = HarvestGold,
-                                    contentColor = DeepForest
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .height(40.dp)
-                                    .testTag("hero_shop_now_button")
-                            ) {
-                                Text("Shop Now", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                            OutlinedButton(
-                                onClick = onOpenComboBuilder,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.55f)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = PureWhite),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .height(40.dp)
-                                    .testTag("hero_build_box_button")
-                            ) {
-                                Text("Build Your Box", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            }
-                        }
+                        Text(
+                            text = "Search",
+                            color = PureWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
                     }
                 }
             }
         }
 
-        // 3. Shop by Category (Strictly 6 core categories)
+        // 2. Horizontal Categories Section using all 15 real categories from the web app
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = "Shop by Category",
-                    subtitle = "Traditional pantry staples across six categories",
+                    subtitle = "Explore all pantry categories",
                     actionLabel = "View all",
                     onActionClick = { onOpenShop(null, false) }
                 )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("home_category_strip")
                 ) {
-                    items(coreCategories, key = { it.slug }) { category ->
+                    items(allCategories, key = { it.slug }) { category ->
                         HomeCategoryTile(
                             category = category,
                             onClick = { onOpenShop(category.slug, false) }
@@ -265,19 +234,149 @@ fun HomeScreen(
             }
         }
 
-        // 4. Today's Deals Horizontal Carousel
+        // 3. Hero Carousel matching web slides and real AaharNest assets
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    pageSpacing = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(236.dp)
+                        .testTag("home_hero_banner")
+                ) { page ->
+                    val slide = heroSlides[page]
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = DeepForest),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AssetImage(
+                                uri = slide.imageUri,
+                                contentDescription = slide.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            0.0f to DeepForest.copy(alpha = 0.94f),
+                                            0.64f to DeepForest.copy(alpha = 0.78f),
+                                            1.0f to DeepForest.copy(alpha = 0.28f)
+                                        )
+                                    )
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth(0.86f)) {
+                                    Surface(
+                                        color = SoftSage.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(1.dp, SoftSage.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            text = slide.badge,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                            color = SoftSage,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(
+                                        text = slide.title,
+                                        fontFamily = PlayfairDisplay,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 23.sp,
+                                        lineHeight = 28.sp,
+                                        color = PureWhite
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = slide.subtitle,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        color = PureWhite.copy(alpha = 0.86f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(
+                                        onClick = { onOpenShop(slide.targetCategorySlug, false) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = HarvestGold,
+                                            contentColor = DeepForest
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .height(40.dp)
+                                            .testTag("hero_shop_now_button")
+                                    ) {
+                                        Text(slide.primaryCta, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onOpenComboBuilder,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.55f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PureWhite),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .height(40.dp)
+                                            .testTag("hero_build_box_button")
+                                    ) {
+                                        Text("Build Your Box", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(heroSlides.size) { index ->
+                        val active = pagerState.currentPage == index
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 3.dp)
+                                .height(6.dp)
+                                .width(if (active) 18.dp else 6.dp)
+                                .clip(CircleShape)
+                                .background(if (active) DeepForest else WarmBorder)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Today's Deals Section (Amber Gold pulse ONLY on deal price + mirror shine on Add to Cart)
         if (todaysDeals.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(
                         title = "Today's Deals",
-                        subtitle = "Limited-time savings on everyday staples",
-                        actionLabel = "All deals",
+                        subtitle = "Flash prices hand-picked by our team. Deal prices reset at midnight.",
+                        actionLabel = "See all deals",
                         onActionClick = { onOpenShop(null, true) }
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.testTag("home_todays_deals")
                     ) {
                         items(todaysDeals, key = { it.slug }) { product ->
                             ProductCard(
@@ -288,6 +387,40 @@ fun HomeScreen(
                                 onAddToCart = { onAddToCart(product) },
                                 onDecrementCart = { onDecrementCart(product) },
                                 onToggleWishlist = { onToggleWishlist(product) },
+                                isDealPricePulse = true,
+                                enableAddToCartShine = true,
+                                modifier = Modifier.width(176.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Our Top Selling Products (mirror shine on Add to Cart on Home)
+        if (topSellers.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(
+                        title = "Our Top Selling Products",
+                        subtitle = "Staples our customers reorder most this month",
+                        actionLabel = "See all",
+                        onActionClick = { onOpenShop(null, false) }
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(topSellers, key = { it.slug }) { product ->
+                            ProductCard(
+                                product = product,
+                                isWished = product.slug in storeState.wishlistSlugs,
+                                cartQuantity = cartQtyBySlug[product.slug] ?: 0,
+                                onClick = { onOpenProduct(product.slug) },
+                                onAddToCart = { onAddToCart(product) },
+                                onDecrementCart = { onDecrementCart(product) },
+                                onToggleWishlist = { onToggleWishlist(product) },
+                                enableAddToCartShine = true,
                                 modifier = Modifier.width(172.dp)
                             )
                         }
@@ -296,13 +429,13 @@ fun HomeScreen(
             }
         }
 
-        // 5. Combo Packs Showcase
+        // 6. Combo Boxes Showcase
         if (comboPacks.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(
-                        title = "Combo Packs",
-                        subtitle = "Curated pantry bundles with extra savings",
+                        title = "Combo Boxes",
+                        subtitle = "Curated bundles that save more than buying separately",
                         actionLabel = "See all",
                         onActionClick = { onOpenShop("combos", false) }
                     )
@@ -323,7 +456,7 @@ fun HomeScreen(
             }
         }
 
-        // 6. Build Your Own Box Promotional Banner
+        // 7. Build Your Own Box Promotional Banner
         item {
             Card(
                 onClick = onOpenComboBuilder,
@@ -416,38 +549,7 @@ fun HomeScreen(
             }
         }
 
-        // 7. Best Sellers Carousel
-        if (bestSellers.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeader(
-                        title = "Best Sellers",
-                        subtitle = "Most reordered staples across Indian households",
-                        actionLabel = "Shop all",
-                        onActionClick = { onOpenShop(null, false) }
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(bestSellers, key = { it.slug }) { product ->
-                            ProductCard(
-                                product = product,
-                                isWished = product.slug in storeState.wishlistSlugs,
-                                cartQuantity = cartQtyBySlug[product.slug] ?: 0,
-                                onClick = { onOpenProduct(product.slug) },
-                                onAddToCart = { onAddToCart(product) },
-                                onDecrementCart = { onDecrementCart(product) },
-                                onToggleWishlist = { onToggleWishlist(product) },
-                                modifier = Modifier.width(172.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8. Popular Products 2-Column Grid
+        // 8. Popular Products 2-Column Grid (mirror shine on Add to Cart on Home)
         if (popularProducts.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -475,6 +577,7 @@ fun HomeScreen(
                                         onAddToCart = { onAddToCart(product) },
                                         onDecrementCart = { onDecrementCart(product) },
                                         onToggleWishlist = { onToggleWishlist(product) },
+                                        enableAddToCartShine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -488,7 +591,7 @@ fun HomeScreen(
             }
         }
 
-        // 9. Featured Odisha Staples
+        // 9. Featured Odisha Staples (mirror shine on Add to Cart on Home)
         if (odishaStaples.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -511,6 +614,7 @@ fun HomeScreen(
                                 onAddToCart = { onAddToCart(product) },
                                 onDecrementCart = { onDecrementCart(product) },
                                 onToggleWishlist = { onToggleWishlist(product) },
+                                enableAddToCartShine = true,
                                 modifier = Modifier.width(172.dp)
                             )
                         }
@@ -519,7 +623,7 @@ fun HomeScreen(
             }
         }
 
-        // 10. Clean Trust Ribbon
+        // 10. Trust Bar matching the web app
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -532,25 +636,25 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 14.dp, horizontal = 10.dp),
+                        .padding(vertical = 14.dp, horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     TrustBadgeItem(
-                        icon = Icons.Filled.Spa,
-                        title = "Honest Sourcing",
-                        subtitle = "Odisha belts",
-                        modifier = Modifier.weight(1f)
-                    )
-                    TrustBadgeItem(
-                        icon = Icons.Filled.LocalShipping,
-                        title = "Free Delivery",
-                        subtitle = "Orders ₹499+",
+                        icon = Icons.Filled.Agriculture,
+                        title = "Our Farmers",
+                        subtitle = "Odisha origin",
                         modifier = Modifier.weight(1f)
                     )
                     TrustBadgeItem(
                         icon = Icons.Filled.VerifiedUser,
-                        title = "Trusted Checkout",
-                        subtitle = "COD & UPI",
+                        title = "100% Pure",
+                        subtitle = "& Genuine",
+                        modifier = Modifier.weight(1f)
+                    )
+                    TrustBadgeItem(
+                        icon = Icons.Filled.LocalShipping,
+                        title = "Free Shipping",
+                        subtitle = "Over ₹499",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -567,7 +671,7 @@ private fun HomeCategoryTile(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(86.dp)
+            .width(88.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag("home_category_${category.slug}")
@@ -591,13 +695,13 @@ private fun HomeCategoryTile(
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            text = category.name,
-            fontSize = 12.sp,
+            text = category.shortName,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = CharcoalText,
             textAlign = TextAlign.Center,
             maxLines = 2,
-            lineHeight = 15.sp,
+            lineHeight = 14.5.sp,
             overflow = TextOverflow.Ellipsis
         )
     }

@@ -1,9 +1,16 @@
 package com.aaharnest.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,7 +50,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +57,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -59,10 +67,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +85,7 @@ import com.aaharnest.app.data.Product
 import com.aaharnest.app.data.formatInr
 import com.aaharnest.app.ui.theme.AmberGold
 import com.aaharnest.app.ui.theme.CharcoalText
+import com.aaharnest.app.ui.theme.DeepAmber
 import com.aaharnest.app.ui.theme.DeepForest
 import com.aaharnest.app.ui.theme.ForestGreen
 import com.aaharnest.app.ui.theme.HarvestGold
@@ -80,11 +94,13 @@ import com.aaharnest.app.ui.theme.PlayfairDisplay
 import com.aaharnest.app.ui.theme.PrimaryGreen
 import com.aaharnest.app.ui.theme.PureWhite
 import com.aaharnest.app.ui.theme.SageSurface
+import com.aaharnest.app.ui.theme.SoftGold
 import com.aaharnest.app.ui.theme.SoftSage
 import com.aaharnest.app.ui.theme.WarmBorder
 import com.aaharnest.app.ui.theme.WarmCream
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 const val AAHARNEST_LOGO_ASSET_URI = "file:///android_asset/aaharnest-mark.png"
@@ -121,6 +137,84 @@ fun AaharNestLogoMark(
     )
 }
 
+/**
+ * Two-tone AaharNest brand wordmark matching the live web app ("Aahar" in deep forest + "Nest" in harvest gold).
+ */
+@Composable
+fun AaharNestWordmark(
+    fontSizeSp: Float = 21f,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = DeepForest)) { append("Aahar") }
+            withStyle(SpanStyle(color = HarvestGold)) { append("Nest") }
+        },
+        fontFamily = PlayfairDisplay,
+        fontWeight = FontWeight.Bold,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 2f).sp,
+        modifier = modifier
+    )
+}
+
+/**
+ * Continuous right-to-left scrolling marquee announcement bar for the Home Screen top.
+ */
+@Composable
+fun TopAnnouncementMarquee(
+    text: String = "🇮🇳 Made in India   •   Support Local Farmers   •   Free Shipping over ₹499   •   Today’s Deals   •   100% Pure & Genuine   •   ",
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "announcement_marquee")
+    val progress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 16000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "marquee_progress"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .background(DeepForest)
+            .clipToBounds()
+            .testTag("home_marquee_banner"),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Layout(
+            content = {
+                repeat(3) {
+                    Text(
+                        text = text,
+                        color = PureWhite,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+            val placed = measurables.map { it.measure(loose) }
+            val cycleWidth = placed.first().width.coerceAtLeast(1)
+            val xOffset = -(progress * cycleWidth).roundToInt()
+            val height = maxOf(constraints.minHeight, placed.first().height)
+            layout(constraints.maxWidth, height) {
+                placed.forEachIndexed { index, placeable ->
+                    val y = (height - placeable.height) / 2
+                    placeable.placeRelative(xOffset + index * cycleWidth, y)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun BotanicalHairline(modifier: Modifier = Modifier) {
     HorizontalDivider(
@@ -134,6 +228,7 @@ fun BotanicalHairline(modifier: Modifier = Modifier) {
 fun AaharNestTopBar(
     cartCount: Int,
     wishlistCount: Int = 0,
+    showMarquee: Boolean = false,
     onSearchClick: () -> Unit,
     onWishlistClick: () -> Unit = {},
     onCartClick: () -> Unit,
@@ -145,56 +240,55 @@ fun AaharNestTopBar(
         modifier = modifier.fillMaxWidth()
     ) {
         Column {
+            if (showMarquee) {
+                TopAnnouncementMarquee()
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     AaharNestLogoMark(size = 38.dp)
                     Column {
+                        AaharNestWordmark(fontSizeSp = 21f)
                         Text(
-                            text = "AaharNest",
-                            fontFamily = PlayfairDisplay,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp,
-                            color = DeepForest,
-                            lineHeight = 23.sp
-                        )
-                        Text(
-                            text = "Odisha's Traditional Pantry",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Wholesome Food for a Healthier You",
+                            fontSize = 11.sp,
                             color = MutedSageText,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     IconButton(
                         onClick = onSearchClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("top_bar_search_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Search,
                             contentDescription = "Search products",
                             tint = DeepForest,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     IconButton(
                         onClick = onWishlistClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("top_bar_wishlist_button")
                     ) {
                         BadgedBox(
@@ -217,14 +311,14 @@ fun AaharNestTopBar(
                                 imageVector = if (wishlistCount > 0) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                                 contentDescription = "Wishlist",
                                 tint = DeepForest,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                     IconButton(
                         onClick = onCartClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("top_bar_cart_button")
                     ) {
                         BadgedBox(
@@ -247,7 +341,7 @@ fun AaharNestTopBar(
                                 imageVector = Icons.Filled.ShoppingBag,
                                 contentDescription = "Shopping cart",
                                 tint = DeepForest,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
@@ -353,6 +447,114 @@ fun ActiveFilterPill(
 }
 
 @Composable
+private fun HomeMetallicAddToCartButton(
+    text: String,
+    containerColor: Color,
+    enableShine: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shineModifier = if (enableShine) {
+        val infiniteTransition = rememberInfiniteTransition(label = "btn_shine")
+        val sweep by infiniteTransition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2500, delayMillis = 500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "btn_shine_sweep"
+        )
+        Modifier.drawWithContent {
+            drawContent()
+            val bandWidth = size.width * 0.34f
+            val centerX = size.width * sweep
+            val shineBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.44f),
+                    SoftGold.copy(alpha = 0.24f),
+                    Color.Transparent
+                ),
+                start = Offset(centerX - bandWidth, 0f),
+                end = Offset(centerX + bandWidth * 0.65f, size.height)
+            )
+            drawRect(brush = shineBrush)
+        }
+    } else {
+        Modifier
+    }
+
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = PureWhite
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(shineModifier)
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PulsingDealPriceBadge(
+    priceText: String,
+    isPulsing: Boolean
+) {
+    if (!isPulsing) {
+        Text(
+            text = priceText,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            color = DeepForest
+        )
+        return
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "deal_price_pulse")
+    val pulseFactor by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "deal_pulse_factor"
+    )
+    val scale = 1f + (0.045f * pulseFactor)
+    val bgAlpha = 0.14f + (0.24f * pulseFactor)
+    val borderAlpha = 0.35f + (0.55f * pulseFactor)
+
+    Surface(
+        color = AmberGold.copy(alpha = bgAlpha),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, AmberGold.copy(alpha = borderAlpha)),
+        modifier = Modifier.scale(scale)
+    ) {
+        Text(
+            text = priceText,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 16.sp,
+            color = if (pulseFactor > 0.55f) DeepAmber else DeepForest,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
 fun ProductCard(
     product: Product,
     isWished: Boolean,
@@ -361,7 +563,9 @@ fun ProductCard(
     onToggleWishlist: () -> Unit,
     modifier: Modifier = Modifier,
     cartQuantity: Int = 0,
-    onDecrementCart: (() -> Unit)? = null
+    onDecrementCart: (() -> Unit)? = null,
+    isDealPricePulse: Boolean = false,
+    enableAddToCartShine: Boolean = false
 ) {
     val heartScale by animateFloatAsState(
         targetValue = if (isWished) 1.15f else 1f,
@@ -377,7 +581,7 @@ fun ProductCard(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = PureWhite),
-        border = BorderStroke(1.dp, WarmBorder),
+        border = BorderStroke(1.dp, if (isDealPricePulse) AmberGold.copy(alpha = 0.55f) else WarmBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier.testTag("product_card_${product.slug}")
     ) {
@@ -398,7 +602,7 @@ fun ProductCard(
                         .padding(10.dp)
                 )
 
-                // Selective Harvest Gold discount badge
+                // Selective Harvest Gold discount / deal badge
                 val badgeText = when {
                     product.isTodaysDeal && product.discountPct > 0 -> "${product.discountPct}% OFF"
                     product.isCombo && product.savingsAmount > 0 -> "Save ${formatInr(product.savingsAmount)}"
@@ -419,6 +623,25 @@ fun ProductCard(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                // Today's Deal subtle tag (e.g. Today Only / Flash Deal / Limited Stock)
+                if (product.isTodaysDeal && product.dealBadge.isNotBlank()) {
+                    Surface(
+                        color = DeepForest,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = product.dealBadge.uppercase(),
+                            color = SoftGold,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -465,7 +688,7 @@ fun ProductCard(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = product.packSize,
+                    text = if (product.odiaName.isNotBlank()) "${product.packSize} · ${product.odiaName}" else product.packSize,
                     fontSize = 11.5.sp,
                     color = MutedSageText,
                     maxLines = 1,
@@ -476,11 +699,9 @@ fun ProductCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = formatInr(product.effectivePrice),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = DeepForest
+                    PulsingDealPriceBadge(
+                        priceText = formatInr(product.effectivePrice),
+                        isPulsing = isDealPricePulse
                     )
                     if (product.mrp > product.effectivePrice) {
                         Text(
@@ -538,26 +759,13 @@ fun ProductCard(
                         }
                     }
                 } else {
-                    Button(
+                    HomeMetallicAddToCartButton(
+                        text = if (cartQuantity > 0) "In Cart ($cartQuantity)" else "Add to Cart",
+                        containerColor = if (cartQuantity > 0) DeepForest else PrimaryGreen,
+                        enableShine = enableAddToCartShine,
                         onClick = onAddToCart,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (cartQuantity > 0) DeepForest else PrimaryGreen,
-                            contentColor = PureWhite
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp)
-                            .testTag("add_to_cart_${product.slug}")
-                    ) {
-                        Text(
-                            text = if (cartQuantity > 0) "In Cart ($cartQuantity)" else "Add to Cart",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                        modifier = Modifier.testTag("add_to_cart_${product.slug}")
+                    )
                 }
             }
         }

@@ -13,21 +13,21 @@ object CatalogData {
     private fun mobileAsset(name: String) = "file:///android_asset/m/$name"
 
     val categories: List<Category> = listOf(
-        Category("organic-millets-grains", "Organic Millets & Grains", "Ragi, foxtail, kodo, bajra, jowar and heritage rices.", mobileAsset("cc_millets-400.webp")),
-        Category("organic-pulses-dals", "Organic Pulses & Dals", "Everyday dals, whole beans and chickpeas.", mobileAsset("cc_dals-400.webp")),
-        Category("organic-super-seeds", "Organic Super Seeds", "Chia, flax, pumpkin, sunflower and more.", mobileAsset("cc_seeds-400.webp")),
-        Category("organic-spices", "Organic Spices", "Whole and ground single-origin spices.", mobileAsset("cc_spices-400.webp")),
-        Category("cold-pressed-oils", "Organic Cold-Pressed Oils", "Wood-pressed cooking oils in glass.", mobileAsset("cc_oils-400.webp")),
-        Category("natural-sweeteners", "Natural Sweeteners", "Jaggery, coconut sugar and date sugar.", mobileAsset("cc_sweeteners-400.webp")),
-        Category("organic-tea", "Organic Tea", "Loose-leaf and herbal teas.", mobileAsset("cc_tea-400.webp")),
-        Category("organic-nuts", "Organic Nuts", "Almonds, walnuts, cashews and peanuts.", mobileAsset("cc_nuts-400.webp")),
-        Category("organic-flours", "Organic Flours", "Stone-ground millet and pulse flours.", mobileAsset("cc_flours-400.webp")),
-        Category("organic-breakfast", "Organic Breakfast", "Oats, dalia, porridge mixes, poha and sattu.", mobileAsset("cc_breakfast-400.webp")),
-        Category("healthy-snacks", "Healthy Organic Snacks", "Millet cookies, makhana, roasted chana and seed mixes.", mobileAsset("cc_snacks-400.webp")),
-        Category("coconut-products", "Organic Coconut Products", "Desiccated coconut, coconut flour and chips.", mobileAsset("cc_coconut-400.webp")),
-        Category("masala-blends", "Organic Masala Blends", "Small-batch garam masala, sambar and chaat masalas.", mobileAsset("cc_masala-400.webp")),
-        Category("wellness-foods", "Organic Wellness Foods", "Moringa, amla, wheatgrass and ashwagandha powders.", mobileAsset("cc_wellness-400.webp")),
-        Category("combos", "Combo Boxes", "Curated bundles that save more than buying separately.", mobileAsset("cc_combos-400.webp"))
+        Category("organic-millets-grains", "Organic Millets & Grains", "Ragi, foxtail, kodo, bajra, jowar and heritage rices.", mobileAsset("cc_millets-400.webp"), "Millets & Grains"),
+        Category("organic-pulses-dals", "Organic Pulses & Dals", "Everyday dals, whole beans and chickpeas.", mobileAsset("cc_dals-400.webp"), "Pulses & Dals"),
+        Category("organic-super-seeds", "Organic Super Seeds", "Chia, flax, pumpkin, sunflower and more.", mobileAsset("cc_seeds-400.webp"), "Super Seeds"),
+        Category("organic-spices", "Organic Spices", "Whole and ground single-origin spices.", mobileAsset("cc_spices-400.webp"), "Spices"),
+        Category("cold-pressed-oils", "Organic Cold-Pressed Oils", "Wood-pressed cooking oils in glass.", mobileAsset("cc_oils-400.webp"), "Cold-Pressed Oils"),
+        Category("natural-sweeteners", "Natural Sweeteners", "Jaggery, coconut sugar and date sugar.", mobileAsset("cc_sweeteners-400.webp"), "Sweeteners"),
+        Category("organic-tea", "Organic Tea", "Loose-leaf and herbal teas.", mobileAsset("cc_tea-400.webp"), "Tea"),
+        Category("organic-nuts", "Organic Nuts", "Almonds, walnuts, cashews and peanuts.", mobileAsset("cc_nuts-400.webp"), "Nuts"),
+        Category("organic-flours", "Organic Flours", "Stone-ground millet and pulse flours.", mobileAsset("cc_flours-400.webp"), "Flours"),
+        Category("organic-breakfast", "Organic Breakfast", "Oats, dalia, porridge mixes, poha and sattu.", mobileAsset("cc_breakfast-400.webp"), "Breakfast"),
+        Category("healthy-snacks", "Healthy Organic Snacks", "Millet cookies, makhana, roasted chana and seed mixes.", mobileAsset("cc_snacks-400.webp"), "Snacks"),
+        Category("coconut-products", "Organic Coconut Products", "Desiccated coconut, coconut flour and chips.", mobileAsset("cc_coconut-400.webp"), "Coconut"),
+        Category("masala-blends", "Organic Masala Blends", "Small-batch garam masala, sambar and chaat masalas.", mobileAsset("cc_masala-400.webp"), "Masala Blends"),
+        Category("wellness-foods", "Organic Wellness Foods", "Moringa, amla, wheatgrass and ashwagandha powders.", mobileAsset("cc_wellness-400.webp"), "Wellness"),
+        Category("combos", "Combo Boxes", "Curated bundles that save more than buying separately.", mobileAsset("cc_combos-400.webp"), "Combo Boxes")
     )
 
     val categoryFilterGroups: Map<String, Set<String>> = mapOf(
@@ -662,31 +662,32 @@ object CatalogData {
         Category("combos", "Combo Packs", "Curated pantry bundles with extra savings.", mobileAsset("cc_combos-400.webp"))
     )
 
-    val coreCategorySlugs: Set<String> = coreCategories.map { it.slug }.toSet()
+    val coreCategorySlugs: Set<String> = categories.map { it.slug }.toSet()
 
-    val coreProducts: List<Product> = allProducts.filter { it.category in coreCategorySlugs }
+    val coreProducts: List<Product> = allProducts
 
     val popularSearches: List<String> = listOf(
-        "Ragi Flour",
-        "Sesame Oil",
+        "Ragi",
+        "Mustard Oil",
         "Moong Dal",
+        "Sesame Oil",
         "Turmeric"
     )
 
     fun coreCategoryLabel(slug: String): String =
-        coreCategories.find { it.slug == slug }?.name
-            ?: categories.find { it.slug == slug }?.name
+        categories.find { it.slug == slug }?.shortName
+            ?: coreCategories.find { it.slug == slug }?.name
             ?: slug
 
     fun productBySlug(slug: String): Product? = bySlug[slug]
 
-    fun todaysDeals(): List<Product> = coreProducts.filter { it.isTodaysDeal }
+    fun todaysDeals(): List<Product> = allProducts.filter { it.isTodaysDeal }
 
-    fun bestSellers(): List<Product> = coreProducts
+    fun bestSellers(): List<Product> = allProducts
         .filter { !it.isCombo && it.topSellerRank != null }
         .sortedBy { it.topSellerRank }
 
-    fun popularProducts(): List<Product> = coreProducts
+    fun popularProducts(): List<Product> = allProducts
         .filter { !it.isCombo }
         .sortedWith(
             compareBy<Product> { it.topSellerRank ?: Int.MAX_VALUE }
@@ -706,18 +707,18 @@ object CatalogData {
             "organic-little-millet"
         )
         val picked = prioritySlugs.mapNotNull { bySlug[it] }
-        val extra = coreProducts.filter {
+        val extra = allProducts.filter {
             !it.isCombo && it.originRegion?.contains("Odisha", ignoreCase = true) == true && it !in picked
         }
         return (picked + extra).distinctBy { it.slug }.take(8)
     }
 
-    fun boxEligibleProducts(): List<Product> = coreProducts
+    fun boxEligibleProducts(): List<Product> = allProducts
         .filter { BoxDiscountEngine.isEligibleProduct(it) }
         .sortedWith(compareBy<Product> { it.topSellerRank ?: Int.MAX_VALUE }.thenBy { it.name })
 
     fun countForCategory(categorySlug: String): Int =
-        coreProducts.count { it.category == categorySlug }
+        allProducts.count { it.category == categorySlug }
 
     data class ProductFilter(
         val query: String = "",

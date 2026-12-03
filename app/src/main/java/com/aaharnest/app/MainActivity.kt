@@ -52,12 +52,14 @@ import com.aaharnest.app.ui.StoreViewModel
 import com.aaharnest.app.ui.components.AaharNestTopBar
 import com.aaharnest.app.ui.screens.AccountScreen
 import com.aaharnest.app.ui.screens.AccountSubSection
+import com.aaharnest.app.ui.screens.AuthScreen
 import com.aaharnest.app.ui.screens.BuildYourBoxScreen
 import com.aaharnest.app.ui.screens.CartCheckoutScreen
 import com.aaharnest.app.ui.screens.HomeScreen
 import com.aaharnest.app.ui.screens.ProductDetailScreen
 import com.aaharnest.app.ui.screens.SearchScreen
 import com.aaharnest.app.ui.screens.ShopScreen
+import com.aaharnest.app.ui.screens.SplashScreen
 import com.aaharnest.app.ui.screens.WishlistScreen
 import com.aaharnest.app.ui.theme.AaharNestTheme
 import com.aaharnest.app.ui.theme.DeepForest
@@ -69,6 +71,8 @@ import com.aaharnest.app.ui.theme.WarmCream
 import kotlinx.serialization.Serializable
 
 // Type-safe Navigation Compose Routes
+@Serializable object SplashRoute
+@Serializable object AuthRoute
 @Serializable object HomeRoute
 @Serializable object ShopTabRoute
 @Serializable data class SearchRoute(val initialQuery: String = "")
@@ -129,20 +133,21 @@ fun AaharNestApp(viewModel: StoreViewModel = viewModel()) {
         )
     }
 
+    val isHomeScreen = currentDest?.hasRoute<HomeRoute>() == true
     val isTopLevelScreen = currentDest?.let { dest ->
         dest.hasRoute<HomeRoute>() ||
             dest.hasRoute<ShopTabRoute>() ||
             dest.hasRoute<SearchRoute>() ||
             dest.hasRoute<WishlistRoute>() ||
             dest.hasRoute<AccountRoute>()
-    } ?: true
+    } ?: false
 
     val cartCount = storeState.cart.sumOf { it.quantity }
     val wishlistCount = storeState.wishlistSlugs.size
 
     fun switchTab(route: Any) {
         navController.navigate(route) {
-            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            popUpTo<HomeRoute> { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
@@ -156,6 +161,7 @@ fun AaharNestApp(viewModel: StoreViewModel = viewModel()) {
                 AaharNestTopBar(
                     cartCount = cartCount,
                     wishlistCount = wishlistCount,
+                    showMarquee = isHomeScreen,
                     onSearchClick = { switchTab(SearchRoute()) },
                     onWishlistClick = { switchTab(WishlistRoute) },
                     onCartClick = { navController.navigate(CartRoute) },
@@ -214,11 +220,45 @@ fun AaharNestApp(viewModel: StoreViewModel = viewModel()) {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = HomeRoute,
+            startDestination = SplashRoute,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(if (isTopLevelScreen) innerPadding else PaddingValues(0.dp))
         ) {
+            composable<SplashRoute> {
+                SplashScreen(
+                    onValidateSession = { viewModel.restoreSessionOnLaunch() },
+                    onFinished = { goHome ->
+                        val nextRoute: Any = if (goHome) HomeRoute else AuthRoute
+                        navController.navigate(nextRoute) {
+                            popUpTo<SplashRoute> { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            composable<AuthRoute> {
+                AuthScreen(
+                    initialEmail = storeState.authSession.email,
+                    onCheckEmail = { email, cb -> viewModel.checkEmail(email, cb) },
+                    onRequestOtp = { email, cb -> viewModel.requestOtp(email, cb) },
+                    onVerifyOtp = { email, code, name, cb -> viewModel.verifyOtp(email, code, name, cb) },
+                    onSignInWithPassword = { email, pass, cb -> viewModel.signInWithPassword(email, pass, cb) },
+                    onForgotPassword = { email, cb -> viewModel.forgotPassword(email, cb) },
+                    onResetPassword = { email, code, newPass, cb -> viewModel.resetPassword(email, code, newPass, cb) },
+                    onContinueAsGuest = {
+                        navController.navigate(HomeRoute) {
+                            popUpTo<AuthRoute> { inclusive = true }
+                        }
+                    },
+                    onAuthSuccess = {
+                        navController.navigate(HomeRoute) {
+                            popUpTo<AuthRoute> { inclusive = true }
+                        }
+                    }
+                )
+            }
+
             composable<HomeRoute> {
                 HomeScreen(
                     storeState = storeState,
@@ -288,8 +328,14 @@ fun AaharNestApp(viewModel: StoreViewModel = viewModel()) {
                     onCancelOrder = { orderNumber -> viewModel.cancelOrder(orderNumber) },
                     onUpdateBackendUrl = { url -> viewModel.updateBackendBaseUrl(url) },
                     onTestBackend = { url, cb -> viewModel.verifyBackendConnection(url, cb) },
-                    onSignInBackend = { email, pass, cb -> viewModel.signInWithBackend(email, pass, cb) },
-                    onSignOutBackend = { viewModel.signOut() },
+                    onSignOutBackend = { allDevices ->
+                        viewModel.signOut(allDevices = allDevices) {
+                            navController.navigate(AuthRoute) {
+                                popUpTo<HomeRoute> { inclusive = true }
+                            }
+                        }
+                    },
+                    onOpenAuth = { navController.navigate(AuthRoute) },
                     onOpenBuildBox = { navController.navigate(BuildBoxRoute) },
                     onOpenWishlist = { switchTab(WishlistRoute) }
                 )
@@ -343,7 +389,7 @@ fun AaharNestApp(viewModel: StoreViewModel = viewModel()) {
                     onBack = { navController.popBackStack() },
                     onExploreShop = {
                         navController.navigate(ShopTabRoute) {
-                            popUpTo(HomeRoute)
+                            popUpTo<HomeRoute>()
                         }
                     },
                     onOpenBuildBox = { navController.navigate(BuildBoxRoute) },
@@ -353,7 +399,7 @@ fun AaharNestApp(viewModel: StoreViewModel = viewModel()) {
                     onPlaceOrder = { addr, pay, coins, ref -> viewModel.placeOrder(addr, pay, coins, ref) },
                     onViewOrders = {
                         navController.navigate(AccountRoute(showOrders = true)) {
-                            popUpTo(HomeRoute)
+                            popUpTo<HomeRoute>()
                         }
                     }
                 )

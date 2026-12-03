@@ -9,7 +9,8 @@ data class Category(
     val slug: String,
     val name: String,
     val tagline: String,
-    val imageUri: String
+    val imageUri: String,
+    val shortName: String = name
 )
 
 data class NutritionEntry(

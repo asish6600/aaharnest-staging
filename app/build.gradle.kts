@@ -16,7 +16,7 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "AAHARNEST_API_BASE_URL", "\"https://api.aaharnest.in/\"")
+        buildConfigField("String", "AAHARNEST_API_BASE_URL", "\"https://aaharnest-selfhost--7hgtph46.preview.emergentagent.com/\"")
     }
 
     signingConfigs {

@@ -14,6 +14,7 @@ import com.aaharnest.app.data.PersistedStoreState
 import com.aaharnest.app.data.Product
 import com.aaharnest.app.data.StoreRepository
 import com.aaharnest.app.data.UserProfile
+import com.aaharnest.app.data.remote.ApiAuthCheckResponse
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun emitToast(message: String) {
         _toastMessage.tryEmit(message)
     }
+
+    suspend fun restoreSessionOnLaunch(): Boolean = repository.restoreSession()
 
     fun recordRecentlyViewed(slug: String) {
         repository.recordRecentlyViewed(slug)
@@ -124,12 +127,53 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun signInWithBackend(email: String, password: String, onComplete: (Boolean, String) -> Unit) {
+    fun checkEmail(email: String, onResult: (Result<ApiAuthCheckResponse>) -> Unit) {
         viewModelScope.launch {
-            val result = repository.signInWithBackend(email, password)
+            onResult(repository.checkEmail(email))
+        }
+    }
+
+    fun requestOtp(email: String, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.requestOtp(email)
+            result.fold(
+                onSuccess = { msg ->
+                    emitToast(msg)
+                    onComplete(true, msg)
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Unable to send verification code"
+                    emitToast(msg)
+                    onComplete(false, msg)
+                }
+            )
+        }
+    }
+
+    fun verifyOtp(email: String, code: String, name: String?, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.verifyOtp(email, code, name)
             result.fold(
                 onSuccess = { session ->
                     val msg = "Signed in as ${session.email}"
+                    emitToast(msg)
+                    onComplete(true, msg)
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Code verification failed"
+                    emitToast(msg)
+                    onComplete(false, msg)
+                }
+            )
+        }
+    }
+
+    fun signInWithPassword(email: String, password: String, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.signInWithPassword(email, password)
+            result.fold(
+                onSuccess = { session ->
+                    val msg = "Welcome back, ${session.email}"
                     emitToast(msg)
                     onComplete(true, msg)
                 },
@@ -142,9 +186,46 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun signOut() {
-        repository.signOut()
-        emitToast("Signed out")
+    fun forgotPassword(email: String, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.forgotPassword(email)
+            result.fold(
+                onSuccess = { msg ->
+                    emitToast(msg)
+                    onComplete(true, msg)
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Unable to send reset code"
+                    emitToast(msg)
+                    onComplete(false, msg)
+                }
+            )
+        }
+    }
+
+    fun resetPassword(email: String, code: String, newPassword: String, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.resetPassword(email, code, newPassword)
+            result.fold(
+                onSuccess = { msg ->
+                    emitToast(msg)
+                    onComplete(true, msg)
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Unable to reset password"
+                    emitToast(msg)
+                    onComplete(false, msg)
+                }
+            )
+        }
+    }
+
+    fun signOut(allDevices: Boolean = false, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            val result = repository.signOut(allDevices)
+            emitToast(result.getOrDefault("Signed out"))
+            onComplete()
+        }
     }
 
     fun addReview(productSlug: String, rating: Int, comment: String) {

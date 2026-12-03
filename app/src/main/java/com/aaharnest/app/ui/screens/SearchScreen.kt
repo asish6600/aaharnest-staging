@@ -74,7 +74,7 @@ fun SearchScreen(
 ) {
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     val popularQueries = remember { CatalogData.popularSearches }
-    val coreCategories = remember { CatalogData.coreCategories }
+    val coreCategories = remember { CatalogData.categories }
 
     val cartQtyBySlug = remember(storeState.cart) {
         storeState.cart.groupBy { it.productSlug }.mapValues { (_, list) -> list.sumOf { it.quantity } }
@@ -109,7 +109,7 @@ fun SearchScreen(
                     color = CharcoalText
                 )
                 Text(
-                    text = "Find by product name, ingredients or Odisha origin belt",
+                    text = "Type a product name — for example Ragi, Mustard Oil or Moong Dal.",
                     fontSize = 13.sp,
                     color = MutedSageText
                 )
@@ -119,7 +119,7 @@ fun SearchScreen(
                     onValueChange = { query = it },
                     placeholder = {
                         Text(
-                            text = "Try Ragi Flour, Sesame Oil, Koraput...",
+                            text = "Search millets, rice, spices...",
                             fontSize = 14.sp,
                             color = MutedSageText
                         )
@@ -239,7 +239,7 @@ fun SearchScreen(
                                     .clickable { onOpenCategory(cat.slug) }
                             ) {
                                 Text(
-                                    text = cat.name,
+                                    text = cat.shortName,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = DeepForest,

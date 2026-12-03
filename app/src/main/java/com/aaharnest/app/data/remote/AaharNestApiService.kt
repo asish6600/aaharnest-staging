@@ -1,23 +1,48 @@
 package com.aaharnest.app.data.remote
 
+import android.content.Context
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import retrofit2.Response
+import okhttp3.Request
+import okhttp3.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
-import retrofit2.http.Header
 import retrofit2.http.POST
-import retrofit2.http.Path
 import java.util.concurrent.TimeUnit
 
 @Serializable
 data class ApiHealthResponse(
-    val status: String = "ok"
+    val status: String = "ok",
+    val env: String = "",
+    val mongo: Boolean = false
+)
+
+@Serializable
+data class ApiCsrfResponse(
+    val ok: Boolean = false
+)
+
+@Serializable
+data class ApiEmailRequest(
+    val email: String
+)
+
+@Serializable
+data class ApiAuthCheckResponse(
+    val exists: Boolean = false,
+    @SerialName("has_password") val hasPassword: Boolean = false
 )
 
 @Serializable
@@ -27,117 +52,156 @@ data class ApiLoginRequest(
 )
 
 @Serializable
-data class ApiLoginResponse(
-    @SerialName("access_token") val accessToken: String,
+data class ApiOtpVerifyRequest(
     val email: String,
+    val code: String,
+    val name: String? = null
+)
+
+@Serializable
+data class ApiPasswordResetRequest(
+    val email: String,
+    val code: String,
+    @SerialName("new_password") val newPassword: String
+)
+
+@Serializable
+data class ApiBasicResponse(
+    val ok: Boolean = true,
+    val message: String = "",
+    val detail: String = ""
+)
+
+@Serializable
+data class ApiUserDto(
+    val id: String = "",
+    val email: String = "",
+    @SerialName("display_name") val displayName: String = "",
     val name: String = "",
-    val role: String = "customer"
+    val mobile: String = "",
+    val city: String = "",
+    val role: String = "customer",
+    @SerialName("email_verified") val emailVerified: Boolean = false,
+    @SerialName("mobile_verified") val mobileVerified: Boolean = false
 )
 
 @Serializable
-data class ApiCreateOrderItem(
-    @SerialName("product_slug") val productSlug: String,
-    @SerialName("pack_size") val packSize: String,
-    @SerialName("unit_price") val unitPrice: Int,
-    val quantity: Int
-)
-
-@Serializable
-data class ApiCreateOrderRequest(
-    val items: List<ApiCreateOrderItem>,
-    @SerialName("payment_method") val paymentMethod: String,
-    @SerialName("recipient_name") val recipientName: String,
-    val phone: String,
-    val street: String,
-    val city: String,
-    val state: String,
-    val pincode: String,
-    @SerialName("box_discount") val boxDiscount: Int = 0
-)
-
-@Serializable
-data class ApiOrderResponse(
-    @SerialName("order_number") val orderNumber: String,
-    val status: String,
-    val total: Int
-)
-
-@Serializable
-data class ApiRazorpayOrderRequest(
-    @SerialName("amount_inr") val amountInr: Int,
-    val receipt: String
-)
-
-@Serializable
-data class ApiRazorpayOrderResponse(
-    @SerialName("razorpay_order_id") val razorpayOrderId: String,
-    @SerialName("key_id") val keyId: String,
-    val amount: Int,
-    val currency: String = "INR"
-)
-
-@Serializable
-data class ApiRazorpayVerifyRequest(
-    @SerialName("razorpay_order_id") val razorpayOrderId: String,
-    @SerialName("razorpay_payment_id") val razorpayPaymentId: String,
-    @SerialName("razorpay_signature") val razorpaySignature: String
-)
-
-@Serializable
-data class ApiVerifyResponse(
-    val verified: Boolean,
+data class ApiUserEnvelope(
+    val user: ApiUserDto? = null,
+    val ok: Boolean = true,
     val message: String = ""
 )
 
 /**
- * Retrofit contract for the existing AaharNest FastAPI + MongoDB backend.
- * Zero provider secrets are stored in the Android APK — all Razorpay signatures,
- * AWS S3 media signing, Resend emails, and AI operations execute server-side.
+ * Retrofit contract matching the live AaharNest FastAPI OpenAPI 3.1.0 specification.
+ * Authentication uses HttpOnly session cookies plus double-submit CSRF protection
+ * (`an_csrf` cookie paired with `X-CSRF-Token` header). No JWTs or client secrets exist.
  */
 interface AaharNestApiService {
 
     @GET("api/health")
-    suspend fun health(): Response<ApiHealthResponse>
+    suspend fun health(): retrofit2.Response<ApiHealthResponse>
+
+    @GET("api/csrf")
+    suspend fun csrf(): retrofit2.Response<ApiCsrfResponse>
+
+    @POST("api/auth/check")
+    suspend fun checkEmail(@Body body: ApiEmailRequest): retrofit2.Response<ApiAuthCheckResponse>
+
+    @POST("api/auth/otp/request")
+    suspend fun requestOtp(@Body body: ApiEmailRequest): retrofit2.Response<ApiBasicResponse>
+
+    @POST("api/auth/otp/verify")
+    suspend fun verifyOtp(@Body body: ApiOtpVerifyRequest): retrofit2.Response<ApiUserEnvelope>
 
     @POST("api/auth/login")
-    suspend fun login(@Body body: ApiLoginRequest): Response<ApiLoginResponse>
+    suspend fun login(@Body body: ApiLoginRequest): retrofit2.Response<ApiUserEnvelope>
 
-    @POST("api/orders")
-    suspend fun createOrder(
-        @Header("Authorization") bearerToken: String,
-        @Body body: ApiCreateOrderRequest
-    ): Response<ApiOrderResponse>
+    @GET("api/auth/me")
+    suspend fun me(): retrofit2.Response<ApiUserEnvelope>
 
-    @POST("api/orders/{orderNumber}/cancel")
-    suspend fun cancelOrder(
-        @Header("Authorization") bearerToken: String,
-        @Path("orderNumber") orderNumber: String
-    ): Response<ApiOrderResponse>
+    @POST("api/auth/logout")
+    suspend fun logout(): retrofit2.Response<ApiBasicResponse>
 
-    @POST("api/payments/razorpay/create-order")
-    suspend fun createRazorpayOrder(
-        @Header("Authorization") bearerToken: String,
-        @Body body: ApiRazorpayOrderRequest
-    ): Response<ApiRazorpayOrderResponse>
+    @POST("api/auth/logout-all")
+    suspend fun logoutAll(): retrofit2.Response<ApiBasicResponse>
 
-    @POST("api/payments/razorpay/verify")
-    suspend fun verifyRazorpayPayment(
-        @Header("Authorization") bearerToken: String,
-        @Body body: ApiRazorpayVerifyRequest
-    ): Response<ApiVerifyResponse>
+    @POST("api/auth/password/forgot")
+    suspend fun forgotPassword(@Body body: ApiEmailRequest): retrofit2.Response<ApiBasicResponse>
+
+    @POST("api/auth/password/reset")
+    suspend fun resetPassword(@Body body: ApiPasswordResetRequest): retrofit2.Response<ApiBasicResponse>
 }
 
-object AaharNestApiClient {
+class AaharNestApiClient private constructor(context: Context) {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        coerceInputValues = true
+    val cookieStore = SecureCookieStore(context.applicationContext)
+
+    private val csrfLock = Any()
+
+    // Dedicated lightweight client without the mutating CSRF interceptor to fetch GET /api/csrf cleanly.
+    private val csrfBootstrapClient: OkHttpClient = OkHttpClient.Builder()
+        .cookieJar(cookieStore)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private fun fetchFreshCsrfToken(requestUrl: HttpUrl): String? {
+        synchronized(csrfLock) {
+            val csrfUrl = requestUrl.newBuilder()
+                .encodedPath("/api/csrf")
+                .query(null)
+                .fragment(null)
+                .build()
+            val csrfRequest = Request.Builder()
+                .url(csrfUrl)
+                .get()
+                .build()
+            runCatching {
+                csrfBootstrapClient.newCall(csrfRequest).execute().use { /* CookieJar persists an_csrf */ }
+            }
+            return cookieStore.getCookieValue(requestUrl, CSRF_COOKIE_NAME)
+        }
+    }
+
+    private val csrfInterceptor = Interceptor { chain ->
+        val original = chain.request()
+        val method = original.method.uppercase()
+        if (method !in MUTATING_METHODS) {
+            return@Interceptor chain.proceed(original)
+        }
+
+        val currentToken = cookieStore.getCookieValue(original.url, CSRF_COOKIE_NAME)
+            ?: fetchFreshCsrfToken(original.url)
+
+        val requestWithCsrf = if (!currentToken.isNullOrEmpty()) {
+            original.newBuilder()
+                .header(CSRF_HEADER_NAME, currentToken)
+                .build()
+        } else {
+            original
+        }
+
+        val response: Response = chain.proceed(requestWithCsrf)
+        if (response.code == 403) {
+            val refreshedToken = fetchFreshCsrfToken(original.url)
+            if (!refreshedToken.isNullOrEmpty()) {
+                response.close()
+                val retriedRequest = original.newBuilder()
+                    .header(CSRF_HEADER_NAME, refreshedToken)
+                    .build()
+                return@Interceptor chain.proceed(retriedRequest)
+            }
+        }
+        return response
     }
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .cookieJar(cookieStore)
+        .addInterceptor(csrfInterceptor)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
     fun create(baseUrl: String): AaharNestApiService? {
@@ -152,5 +216,56 @@ object AaharNestApiClient {
                 .build()
                 .create(AaharNestApiService::class.java)
         }.getOrNull()
+    }
+
+    companion object {
+        const val CSRF_COOKIE_NAME = "an_csrf"
+        const val CSRF_HEADER_NAME = "X-CSRF-Token"
+        private val MUTATING_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
+
+        @Volatile
+        private var instance: AaharNestApiClient? = null
+
+        fun getInstance(context: Context): AaharNestApiClient =
+            instance ?: synchronized(this) {
+                instance ?: AaharNestApiClient(context.applicationContext).also { instance = it }
+            }
+
+        private val json = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+        }
+
+        /**
+         * Parses FastAPI `detail` (string or Pydantic validation array) and `message` fields cleanly.
+         */
+        fun parseErrorMessage(rawError: String?, httpCode: Int, fallback: String): String {
+            val parsedDetail = if (!rawError.isNullOrBlank()) {
+                runCatching {
+                    val element = json.parseToJsonElement(rawError)
+                    if (element is JsonObject) {
+                        val detail = element["detail"]
+                        when (detail) {
+                            is JsonPrimitive -> detail.content
+                            is JsonArray -> detail.mapNotNull { item ->
+                                runCatching { item.jsonObject["msg"]?.jsonPrimitive?.content }.getOrNull()
+                            }.joinToString(" ")
+                            else -> element["message"]?.jsonPrimitive?.content
+                        }
+                    } else null
+                }.getOrNull()
+            } else null
+
+            if (!parsedDetail.isNullOrBlank()) return parsedDetail
+
+            return when (httpCode) {
+                401 -> "Your session has expired or your credentials are incorrect."
+                403 -> "Security verification failed. Please try again."
+                422 -> "Please check your email, 6-digit code, or password format."
+                429 -> "Too many requests. Please wait a moment before trying again."
+                502, 503, 504 -> "The AaharNest server is waking up or temporarily unavailable. Please try again in a few seconds."
+                else -> fallback
+            }
+        }
     }
 }
