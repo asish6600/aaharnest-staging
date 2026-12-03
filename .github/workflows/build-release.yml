@@ -1,0 +1,218 @@
+name: Build Signed AaharNest Release (APK & Play Store AAB)
+
+# Manual-only workflow for future production releases.
+# Configure these 4 Repository Secrets in GitHub (Settings -> Secrets and variables -> Actions)
+# before running this workflow:
+#   - ANDROID_KEYSTORE_BASE64   : Base64-encoded release .jks / .keystore file
+#   - ANDROID_KEYSTORE_PASSWORD : Keystore password
+#   - ANDROID_KEY_ALIAS         : Signing key alias inside the keystore
+#   - ANDROID_KEY_PASSWORD      : Signing key password
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_target:
+        description: "Release output to build"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - aab
+          - apk
+
+jobs:
+  build-signed-release:
+    name: Build Signed Release APK & AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate signing secrets are configured
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          missing=0
+          for var in KEYSTORE_B64 STORE_PASS KEY_ALIAS KEY_PASS; do
+            if [ -z "${!var}" ]; then
+              echo "::error title=Missing Release Signing Secret::Required GitHub Actions secret for $var is not set."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub repository secrets before running a release build."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK packages and accept licenses
+        run: |
+          set -e
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Gradle wrapper and temporary build keystore
+        run: |
+          set -e
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+
+          # Temporary debug.keystore only if missing so existing app/build.gradle.kts evaluates cleanly;
+          # final release artifacts below are stripped of any debug signature and signed with your release key.
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+
+      - name: Build release outputs with Gradle
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          TASKS=""
+          if [ "${{ inputs.artifact_target }}" = "both" ] || [ "${{ inputs.artifact_target }}" = "apk" ]; then
+            TASKS="$TASKS assembleRelease"
+          fi
+          if [ "${{ inputs.artifact_target }}" = "both" ] || [ "${{ inputs.artifact_target }}" = "aab" ]; then
+            TASKS="$TASKS bundleRelease"
+          fi
+          ./gradlew $TASKS --stacktrace --console=plain 2>&1 | tee build-logs/gradle-release.log
+
+      - name: Sign and verify release APK
+        if: ${{ success() && (inputs.artifact_target == 'both' || inputs.artifact_target == 'apk') }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/36.0.0"
+          RAW_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$RAW_APK" ] || [ ! -f "$RAW_APK" ]; then
+            echo "::error title=Missing Release APK::No release APK found under app/build/outputs/apk/release."
+            exit 1
+          fi
+
+          mkdir -p release-out
+          cp "$RAW_APK" release-out/AaharNest-release-unsigned.apk
+          zip -d release-out/AaharNest-release-unsigned.apk 'META-INF/*.SF' 'META-INF/*.DSA' 'META-INF/*.RSA' 'META-INF/*.EC' >/dev/null 2>&1 || true
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 release-out/AaharNest-release-unsigned.apk release-out/AaharNest-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks "$RUNNER_TEMP/signing/release.keystore" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out release-out/AaharNest-release-signed.apk \
+            release-out/AaharNest-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose release-out/AaharNest-release-signed.apk
+          rm -f release-out/AaharNest-release-unsigned.apk release-out/AaharNest-release-aligned.apk
+
+      - name: Sign and verify Play Store AAB
+        if: ${{ success() && (inputs.artifact_target == 'both' || inputs.artifact_target == 'aab') }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          RAW_AAB=$(find app/build/outputs/bundle/release -maxdepth 1 -name "*.aab" | head -n 1)
+          if [ -z "$RAW_AAB" ] || [ ! -f "$RAW_AAB" ]; then
+            echo "::error title=Missing Release AAB::No release AAB found under app/build/outputs/bundle/release."
+            exit 1
+          fi
+
+          mkdir -p release-out
+          cp "$RAW_AAB" release-out/AaharNest-playstore-signed.aab
+          # Remove any non-release signature entries before applying the production Play Store signature
+          zip -d release-out/AaharNest-playstore-signed.aab 'META-INF/*.SF' 'META-INF/*.DSA' 'META-INF/*.RSA' 'META-INF/*.EC' >/dev/null 2>&1 || true
+
+          jarsigner -verbose \
+            -sigalg SHA256withRSA \
+            -digestalg SHA-256 \
+            -keystore "$RUNNER_TEMP/signing/release.keystore" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD \
+            release-out/AaharNest-playstore-signed.aab \
+            "$ANDROID_KEY_ALIAS"
+          jarsigner -verify -strict release-out/AaharNest-playstore-signed.aab
+
+      - name: Publish release summary
+        run: |
+          {
+            echo "### AaharNest Signed Release Build"
+            if [ -f release-out/AaharNest-release-signed.apk ]; then
+              echo "- **Signed Release APK:** \`AaharNest-release-signed.apk\` ($(du -h release-out/AaharNest-release-signed.apk | cut -f1))"
+            fi
+            if [ -f release-out/AaharNest-playstore-signed.aab ]; then
+              echo "- **Play Store AAB:** \`AaharNest-playstore-signed.aab\` ($(du -h release-out/AaharNest-playstore-signed.aab | cut -f1))"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary release keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing"
+
+      - name: Report release build error summary
+        if: failure()
+        run: |
+          echo "::error title=Release Build Failed::Gradle release build or signing failed. Download AaharNest-Release-Build-Logs for details."
+
+      - name: Upload Signed Release APK
+        if: ${{ success() && (inputs.artifact_target == 'both' || inputs.artifact_target == 'apk') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-Release-APK
+          path: release-out/AaharNest-release-signed.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Play Store AAB
+        if: ${{ success() && (inputs.artifact_target == 'both' || inputs.artifact_target == 'aab') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-PlayStore-AAB
+          path: release-out/AaharNest-playstore-signed.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload release logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-Release-Build-Logs
+          path: |
+            build-logs/gradle-release.log
+            app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14

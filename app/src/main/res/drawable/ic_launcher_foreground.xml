@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer subtle golden ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#E8B547" />
+    <!-- Central sprouting millet/leaf emblem -->
+    <path
+        android:fillColor="#C9EE8B"
+        android:pathData="M54,32 C61,40 65,49 62,59 C59,66 54,70 54,70 C54,70 49,66 46,59 C43,49 47,40 54,32 Z" />
+    <!-- Left botanical leaf -->
+    <path
+        android:fillColor="#E8B547"
+        android:pathData="M34,50 C42,48 49,53 52,61 C44,63 37,59 34,50 Z" />
+    <!-- Right botanical leaf -->
+    <path
+        android:fillColor="#E8B547"
+        android:pathData="M74,50 C66,48 59,53 56,61 C64,63 71,59 74,50 Z" />
+    <!-- Bowl / nest arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35,66 Q54,79 73,66"
+        android:strokeWidth="3.2"
+        android:strokeColor="#F8F4EA"
+        android:strokeLineCap="round" />
+    <!-- Stem line -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,42 L54,71"
+        android:strokeWidth="2.2"
+        android:strokeColor="#073B29"
+        android:strokeLineCap="round" />
+</vector>
