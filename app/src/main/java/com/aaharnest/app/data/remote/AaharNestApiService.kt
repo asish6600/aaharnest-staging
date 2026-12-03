@@ -164,36 +164,38 @@ class AaharNestApiClient private constructor(context: Context) {
         }
     }
 
-    private val csrfInterceptor = Interceptor { chain ->
-        val original = chain.request()
-        val method = original.method.uppercase()
-        if (method !in MUTATING_METHODS) {
-            return@Interceptor chain.proceed(original)
-        }
-
-        val currentToken = cookieStore.getCookieValue(original.url, CSRF_COOKIE_NAME)
-            ?: fetchFreshCsrfToken(original.url)
-
-        val requestWithCsrf = if (!currentToken.isNullOrEmpty()) {
-            original.newBuilder()
-                .header(CSRF_HEADER_NAME, currentToken)
-                .build()
-        } else {
-            original
-        }
-
-        val response: Response = chain.proceed(requestWithCsrf)
-        if (response.code == 403) {
-            val refreshedToken = fetchFreshCsrfToken(original.url)
-            if (!refreshedToken.isNullOrEmpty()) {
-                response.close()
-                val retriedRequest = original.newBuilder()
-                    .header(CSRF_HEADER_NAME, refreshedToken)
-                    .build()
-                return@Interceptor chain.proceed(retriedRequest)
+    private val csrfInterceptor = object : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val original = chain.request()
+            val method = original.method.uppercase()
+            if (method !in MUTATING_METHODS) {
+                return chain.proceed(original)
             }
+
+            val currentToken = cookieStore.getCookieValue(original.url, CSRF_COOKIE_NAME)
+                ?: fetchFreshCsrfToken(original.url)
+
+            val requestWithCsrf = if (!currentToken.isNullOrEmpty()) {
+                original.newBuilder()
+                    .header(CSRF_HEADER_NAME, currentToken)
+                    .build()
+            } else {
+                original
+            }
+
+            val response: Response = chain.proceed(requestWithCsrf)
+            if (response.code == 403) {
+                val refreshedToken = fetchFreshCsrfToken(original.url)
+                if (!refreshedToken.isNullOrEmpty()) {
+                    response.close()
+                    val retriedRequest = original.newBuilder()
+                        .header(CSRF_HEADER_NAME, refreshedToken)
+                        .build()
+                    return chain.proceed(retriedRequest)
+                }
+            }
+            return response
         }
-        return response
     }
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
@@ -250,7 +252,7 @@ class AaharNestApiClient private constructor(context: Context) {
                             is JsonArray -> detail.mapNotNull { item ->
                                 runCatching { item.jsonObject["msg"]?.jsonPrimitive?.content }.getOrNull()
                             }.joinToString(" ")
-                            else -> element["message"]?.jsonPrimitive?.content
+                            else -> (element["message"] as? JsonPrimitive)?.content
                         }
                     } else null
                 }.getOrNull()
