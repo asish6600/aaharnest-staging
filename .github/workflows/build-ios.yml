@@ -1,0 +1,165 @@
+name: Build AaharNest iOS (Simulator)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test-ios:
+    name: Build & Test iOS Simulator (Unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select stable Xcode toolchain & inspect environment
+        run: |
+          set -euo pipefail
+          mkdir -p build-ios/logs
+
+          # Pick default stable Xcode if available; fall back to highest non-beta Xcode installed.
+          STABLE_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi "beta" | sort -V | tail -n 1 || true)
+          if [ -z "$STABLE_XCODE" ] && [ -d "/Applications/Xcode.app" ]; then
+            STABLE_XCODE="/Applications/Xcode.app"
+          fi
+          if [ -n "$STABLE_XCODE" ]; then
+            sudo xcode-select -s "$STABLE_XCODE/Contents/Developer"
+          fi
+
+          xcode-select -p
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Inspect Xcode project and schemes
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/AaharNest.xcodeproj -list | tee build-ios/logs/project-list.log
+
+      - name: Select available iPhone Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available iPhone | tee build-ios/logs/simulators.log
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      candidates.append((runtime, d.get("name", ""), d["udid"]))
+          candidates.sort(key=lambda item: (item[0], item[1]))
+          if not candidates:
+              sys.exit(1)
+          print(candidates[-1][2])
+          ')
+          echo "Selected Simulator UDID: $SIM_ID"
+          echo "udid=$SIM_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned iOS Simulator app and test bundle (xcodebuild)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/AaharNest.xcodeproj \
+            -scheme AaharNest \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build-for-testing 2>&1 | tee build-ios/logs/xcodebuild-build.log
+
+      - name: Run unit tests on iOS Simulator
+        run: |
+          set -o pipefail
+          rm -rf build-ios/AaharNestTests.xcresult
+          xcodebuild \
+            -project ios/AaharNest.xcodeproj \
+            -scheme AaharNest \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-ios/DerivedData \
+            -resultBundlePath build-ios/AaharNestTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            test-without-building 2>&1 | tee build-ios/logs/xcodebuild-test.log
+
+      - name: Verify built app bundle and BrandAssets
+        run: |
+          set -euo pipefail
+          APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error title=Missing Simulator App::Expected .app bundle not found at $APP_PATH"
+            exit 1
+          fi
+          if [ ! -f "$APP_PATH/BrandAssets/aaharnest-mark.png" ]; then
+            echo "::error title=Missing Logo Asset::Expected BrandAssets/aaharnest-mark.png inside $APP_PATH"
+            exit 1
+          fi
+
+          PHOTO_COUNT=$(find "$APP_PATH/BrandAssets/brand_photos" -type f -name "*.webp" | wc -l | tr -d ' ')
+          CAT_COUNT=$(find "$APP_PATH/BrandAssets/m" -type f -name "*.webp" | wc -l | tr -d ' ')
+          echo "Simulator app verified at $APP_PATH ($PHOTO_COUNT product photos, $CAT_COUNT category images)"
+
+          {
+            echo "### AaharNest iOS Simulator Build & Tests"
+            echo "- **Status:** Success"
+            echo "- **Bundle Identifier:** \`com.aaharnest.ios\`"
+            echo "- **Signing:** Unsigned Simulator Build (\`CODE_SIGNING_ALLOWED=NO\`)"
+            echo "- **Embedded Brand Photos:** $PHOTO_COUNT"
+            echo "- **Embedded Category Assets:** $CAT_COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report iOS build failure summary
+        if: failure()
+        run: |
+          echo "::error title=iOS Simulator Build or Test Failed::Review the xcodebuild logs in AaharNest-iOS-Build-Reports."
+          {
+            echo "### AaharNest iOS Simulator Build Failed"
+            echo "Download \`AaharNest-iOS-Build-Reports\` for full logs and \`.xcresult\`."
+            if [ -f build-ios/logs/xcodebuild-build.log ]; then
+              echo '```text'
+              tail -n 60 build-ios/logs/xcodebuild-build.log
+              echo '```'
+            fi
+            if [ -f build-ios/logs/xcodebuild-test.log ]; then
+              echo '```text'
+              tail -n 60 build-ios/logs/xcodebuild-test.log
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload iOS Simulator .app artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-iOS-Simulator-App
+          path: build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app
+          retention-days: 7
+
+      - name: Upload build logs and test results (.xcresult)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-iOS-Build-Reports
+          path: |
+            build-ios/logs
+            build-ios/AaharNestTests.xcresult
+          retention-days: 14
