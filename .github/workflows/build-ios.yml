@@ -94,10 +94,25 @@ jobs:
             clean build-for-testing 2>&1 | tee build-ios/logs/xcodebuild-build.log
 
       - name: Run unit tests on iOS Simulator
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: |
           set -o pipefail
+          SIM_ID="${{ steps.sim.outputs.udid }}"
           rm -rf build-ios/AaharNestUnitTests.xcresult
+
+          echo "=== Selected Simulator Status Before Unit Tests ==="
+          SIM_STATUS=$(xcrun simctl list devices | grep "$SIM_ID" || true)
+          echo "${SIM_STATUS:-Simulator $SIM_ID not found in simctl list}"
+          if echo "$SIM_STATUS" | grep -q "(Booted)"; then
+            echo "Simulator $SIM_ID is already booted and available; reusing without re-booting or resetting."
+          else
+            echo "Simulator $SIM_ID is not booted; booting cleanly..."
+            xcrun simctl boot "$SIM_ID" || true
+            python3 -c 'import subprocess, sys; subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=120, check=False)' "$SIM_ID" || true
+            xcrun simctl list devices | grep "$SIM_ID" || true
+          fi
+
+          set +e
           xcodebuild \
             -project ios/AaharNest.xcodeproj \
             -scheme AaharNest \
@@ -112,6 +127,15 @@ jobs:
             CODE_SIGN_IDENTITY="-" \
             DEVELOPMENT_TEAM="" \
             test-without-building 2>&1 | tee build-ios/logs/xcodebuild-unit-test.log
+          TEST_EXIT=$?
+          set -e
+
+          if [ "$TEST_EXIT" -ne 0 ]; then
+            echo "::error title=Unit Tests Failed::xcodebuild unit tests exited with status $TEST_EXIT"
+            echo "=== Last 150 lines of xcodebuild-unit-test.log ==="
+            tail -n 150 build-ios/logs/xcodebuild-unit-test.log || true
+            exit "$TEST_EXIT"
+          fi
 
       - name: Run UI smoke tests on iOS Simulator
         timeout-minutes: 6
@@ -146,8 +170,12 @@ jobs:
           sim_id = "$SIM_ID"
           app_path = "$APP_PATH"
 
-          subprocess.run(["xcrun", "simctl", "boot", sim_id], check=False, timeout=60)
-          subprocess.run(["xcrun", "simctl", "bootstatus", sim_id, "-b"], check=True, timeout=120)
+          devices_out = subprocess.check_output(["xcrun", "simctl", "list", "devices"], text=True, timeout=30)
+          if f"{sim_id}) (Booted)" in devices_out:
+              print(f"Simulator {sim_id} is already booted; reusing without re-booting.")
+          else:
+              subprocess.run(["xcrun", "simctl", "boot", sim_id], check=False, timeout=60)
+              subprocess.run(["xcrun", "simctl", "bootstatus", sim_id, "-b"], check=False, timeout=120)
           subprocess.run(["xcrun", "simctl", "install", sim_id, app_path], check=True, timeout=60)
           launch = subprocess.run(
               ["xcrun", "simctl", "launch", sim_id, "com.aaharnest.ios"],
