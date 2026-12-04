@@ -35,6 +35,9 @@ final class AaharNestUITests: XCTestCase {
         XCTAssertTrue(marquee.waitForExistence(timeout: 4), "Announcement marquee should be present on Home screen")
         let homeSearchBar = app.buttons["home_search_bar"]
         XCTAssertTrue(homeSearchBar.exists, "Home search bar should be visible")
+        let homeDealCard = app.buttons["product_card_cold-pressed-sesame-oil"]
+        XCTAssertTrue(homeDealCard.waitForExistence(timeout: 6), "Today's Deals product image card should appear on Home")
+        XCTAssertGreaterThanOrEqual(homeDealCard.frame.height, 120, "Home product image card should display full card height")
         attachScreenshot(name: "02-home-screen")
 
         // 4. Search screen
@@ -70,6 +73,9 @@ final class AaharNestUITests: XCTestCase {
 
         // 7. Product details screen
         foxtailListingCard.tap()
+        let pdpImage = app.descendants(matching: .any)["pdp_product_image"]
+        XCTAssertTrue(pdpImage.waitForExistence(timeout: 6), "Product details image container should be visible")
+        XCTAssertGreaterThanOrEqual(pdpImage.frame.height, 220, "Product details image should preserve responsive uncropped height")
         let pdpTitle = app.staticTexts["pdp_product_title"]
         XCTAssertTrue(pdpTitle.waitForExistence(timeout: 6), "Product details screen should open")
         let addToCartButton = app.buttons["pdp_add_to_cart_button"]

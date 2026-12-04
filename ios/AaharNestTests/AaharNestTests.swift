@@ -248,4 +248,23 @@ final class AaharNestTests: XCTestCase {
         XCTAssertEqual(postAttempt, 2)
         XCTAssertEqual(transport.recordedRequests.count, 4)
     }
+
+    func testAllProductAndCategoryBrandAssetsDecodeCleanly() {
+        let logo = BrandAssetLoader.image(forSubpath: "aaharnest-mark.png")
+        XCTAssertNotNil(logo)
+        XCTAssertGreaterThan(logo?.size.width ?? 0, 0)
+        XCTAssertGreaterThan(logo?.size.height ?? 0, 0)
+
+        for category in CatalogData.categories {
+            let image = BrandAssetLoader.image(forSubpath: category.assetSubpath)
+            XCTAssertNotNil(image, "Missing category image for \(category.slug)")
+        }
+
+        for product in CatalogData.allProducts {
+            let image = BrandAssetLoader.image(forSubpath: product.imageSubpath)
+            XCTAssertNotNil(image, "Missing product image for \(product.slug)")
+            XCTAssertGreaterThan(image?.size.width ?? 0, 0)
+            XCTAssertGreaterThan(image?.size.height ?? 0, 0)
+        }
+    }
 }

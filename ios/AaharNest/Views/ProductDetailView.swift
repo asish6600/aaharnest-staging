@@ -44,15 +44,22 @@ struct ProductDetailView: View {
         return ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    BrandAssetImage(subpath: product.imageSubpath, contentMode: .fill)
-                        .frame(height: 280)
-                        .frame(maxWidth: .infinity)
-                        .background(AaharNestColors.pureWhite)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(AaharNestColors.warmBorder, lineWidth: 1)
-                        )
+                    ZStack {
+                        AaharNestColors.softCream
+                        BrandAssetImage(subpath: product.imageSubpath, contentMode: .fit)
+                            .frame(maxWidth: .infinity, minHeight: 220, maxHeight: 360)
+                            .padding(12)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .background(AaharNestColors.softCream)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(AaharNestColors.warmBorder, lineWidth: 1)
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(product.name)
+                    .accessibilityIdentifier("pdp_product_image")
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
