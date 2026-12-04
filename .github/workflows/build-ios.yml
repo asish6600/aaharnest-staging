@@ -24,6 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Select stable Xcode toolchain & inspect environment
+        id: xcode
         run: |
           set -euo pipefail
           mkdir -p build-ios/logs build-ios/screenshots
@@ -39,6 +40,15 @@ jobs:
           xcode-select -p
           xcodebuild -version | tee build-ios/logs/xcode-version.log
           xcodebuild -showsdks
+
+          DIAG_FLAG=""
+          if xcodebuild -help 2>&1 | grep -q -- "-collect-test-diagnostics"; then
+            DIAG_FLAG="-collect-test-diagnostics never"
+            echo "Detected xcodebuild support for -collect-test-diagnostics never"
+          else
+            echo "xcodebuild does not report -collect-test-diagnostics; omitting flag"
+          fi
+          echo "diag_flag=$DIAG_FLAG" >> "$GITHUB_OUTPUT"
 
       - name: Inspect Xcode project and schemes
         run: |
@@ -77,6 +87,44 @@ jobs:
           echo "name=$SIM_NAME" >> "$GITHUB_OUTPUT"
           echo "ios_version=$SIM_IOS" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare selected iPhone Simulator
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          SIM_ID="${{ steps.sim.outputs.udid }}"
+          SIM_NAME="${{ steps.sim.outputs.name }}"
+          SIM_IOS="${{ steps.sim.outputs.ios_version }}"
+          HOST_ARCH=$(uname -m)
+
+          INITIAL_STATUS=$(xcrun simctl list devices | grep "$SIM_ID" || true)
+          echo "Initial simulator entry: ${INITIAL_STATUS:-<not found>}"
+
+          if echo "$INITIAL_STATUS" | grep -q "(Booted)"; then
+            echo "Simulator $SIM_ID is already booted; reusing existing state without reset."
+          else
+            echo "Booting simulator $SIM_ID..."
+            xcrun simctl boot "$SIM_ID" || true
+            python3 - <<PY
+          import subprocess, sys
+          sim_id = "$SIM_ID"
+          try:
+              res = subprocess.run(["xcrun", "simctl", "bootstatus", sim_id, "-b"], timeout=180, check=False)
+              if res.returncode != 0:
+                  print(f"simctl bootstatus exited with {res.returncode}", file=sys.stderr)
+          except subprocess.TimeoutExpired:
+              print("simctl bootstatus timed out after 180s", file=sys.stderr)
+          PY
+          fi
+
+          FINAL_STATUS=$(xcrun simctl list devices | grep "$SIM_ID" || true)
+          {
+            echo "Simulator Name: $SIM_NAME"
+            echo "Simulator UDID: $SIM_ID"
+            echo "iOS Version: $SIM_IOS"
+            echo "Host / Destination Architecture: $HOST_ARCH / arm64"
+            echo "Boot Status: ${FINAL_STATUS:-unknown}"
+          } | tee build-ios/logs/simulator-diagnostics.txt
+
       - name: Build iOS Simulator app and test bundles (xcodebuild)
         timeout-minutes: 8
         run: |
@@ -86,7 +134,7 @@ jobs:
             -scheme AaharNest \
             -configuration Debug \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }},arch=arm64" \
             -derivedDataPath build-ios/DerivedData \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="-" \
@@ -100,17 +148,17 @@ jobs:
           SIM_ID="${{ steps.sim.outputs.udid }}"
           rm -rf build-ios/AaharNestUnitTests.xcresult
 
-          echo "=== Selected Simulator Status Before Unit Tests ==="
+          echo "=== Simulator Status Before Unit Tests ==="
           SIM_STATUS=$(xcrun simctl list devices | grep "$SIM_ID" || true)
-          echo "${SIM_STATUS:-Simulator $SIM_ID not found in simctl list}"
-          if echo "$SIM_STATUS" | grep -q "(Booted)"; then
-            echo "Simulator $SIM_ID is already booted and available; reusing without re-booting or resetting."
-          else
-            echo "Simulator $SIM_ID is not booted; booting cleanly..."
+          echo "${SIM_STATUS:-Simulator $SIM_ID not found}"
+          if ! echo "$SIM_STATUS" | grep -q "(Booted)"; then
+            echo "Simulator $SIM_ID not booted; booting cleanly..."
             xcrun simctl boot "$SIM_ID" || true
             python3 -c 'import subprocess, sys; subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=120, check=False)' "$SIM_ID" || true
             xcrun simctl list devices | grep "$SIM_ID" || true
           fi
+
+          DIAG_ARGS=(${{ steps.xcode.outputs.diag_flag }})
 
           set +e
           xcodebuild \
@@ -118,11 +166,12 @@ jobs:
             -scheme AaharNest \
             -configuration Debug \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }},arch=arm64" \
             -derivedDataPath build-ios/DerivedData \
             -resultBundlePath build-ios/AaharNestUnitTests.xcresult \
             -only-testing:AaharNestTests \
             -parallel-testing-enabled NO \
+            "${DIAG_ARGS[@]}" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="-" \
             DEVELOPMENT_TEAM="" \
@@ -142,20 +191,33 @@ jobs:
         run: |
           set -o pipefail
           rm -rf build-ios/AaharNestUITests.xcresult
+          DIAG_ARGS=(${{ steps.xcode.outputs.diag_flag }})
+
+          set +e
           xcodebuild \
             -project ios/AaharNest.xcodeproj \
             -scheme AaharNest \
             -configuration Debug \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }},arch=arm64" \
             -derivedDataPath build-ios/DerivedData \
             -resultBundlePath build-ios/AaharNestUITests.xcresult \
             -only-testing:AaharNestUITests \
             -parallel-testing-enabled NO \
+            "${DIAG_ARGS[@]}" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="-" \
             DEVELOPMENT_TEAM="" \
             test-without-building 2>&1 | tee build-ios/logs/xcodebuild-ui-test.log
+          UI_EXIT=$?
+          set -e
+
+          if [ "$UI_EXIT" -ne 0 ]; then
+            echo "::error title=UI Tests Failed::xcodebuild UI smoke tests exited with status $UI_EXIT"
+            echo "=== Last 150 lines of xcodebuild-ui-test.log ==="
+            tail -n 150 build-ios/logs/xcodebuild-ui-test.log || true
+            exit "$UI_EXIT"
+          fi
 
       - name: Boot simulator, install app, launch & capture simctl screenshot
         timeout-minutes: 4
@@ -208,7 +270,7 @@ jobs:
               --output-path build-ios/xcresult-attachments > build-ios/logs/xcresult-export.log 2>&1 || true
 
             python3 - <<'PY'
-          import json, os, shutil
+          import json, os, re, shutil
 
           manifest_path = "build-ios/xcresult-attachments/manifest.json"
           att_dir = "build-ios/xcresult-attachments"
@@ -234,12 +296,13 @@ jobs:
                   for att in attachments:
                       exported = att.get("exportedFileName") or att.get("fileName")
                       suggested = att.get("suggestedHumanReadableName") or exported
-                      if not exported:
+                      if not exported or not exported.lower().endswith(".png"):
                           continue
                       src = os.path.join(att_dir, exported)
                       if not os.path.exists(src):
                           continue
                       base = os.path.basename(suggested)
+                      base = re.sub(r'[<>:"/\\|?*\r\n]+', "_", base)
                       if not base.lower().endswith(".png"):
                           base = f"{base}.png"
                       for prefix in prefixes:
@@ -253,7 +316,8 @@ jobs:
               for root, _, files in os.walk(att_dir):
                   for fn in sorted(files):
                       if fn.lower().endswith(".png"):
-                          shutil.copy2(os.path.join(root, fn), os.path.join(out_dir, fn))
+                          safe = re.sub(r'[<>:"/\\|?*\r\n]+', "_", fn)
+                          shutil.copy2(os.path.join(root, fn), os.path.join(out_dir, safe))
           PY
 
             xcrun xcresulttool get test-results summary \
@@ -268,8 +332,12 @@ jobs:
           {
             echo "AaharNest iOS Simulator Test Execution Summary"
             echo "============================================="
-            echo "Simulator: ${{ steps.sim.outputs.name }} (iOS ${{ steps.sim.outputs.ios_version }})"
-            echo "UDID: ${{ steps.sim.outputs.udid }}"
+            if [ -f build-ios/logs/simulator-diagnostics.txt ]; then
+              cat build-ios/logs/simulator-diagnostics.txt
+            else
+              echo "Simulator: ${{ steps.sim.outputs.name }} (iOS ${{ steps.sim.outputs.ios_version }})"
+              echo "UDID: ${{ steps.sim.outputs.udid }}"
+            fi
             echo ""
             if [ -f build-ios/logs/simctl-launch.log ]; then
               echo "simctl launch output:"
