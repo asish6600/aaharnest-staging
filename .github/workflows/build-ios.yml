@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-test-ios:
-    name: Build & Test iOS Simulator (Unsigned)
+    name: Build & Test iOS Simulator
     runs-on: macos-latest
     timeout-minutes: 30
 
@@ -77,7 +77,8 @@ jobs:
           echo "name=$SIM_NAME" >> "$GITHUB_OUTPUT"
           echo "ios_version=$SIM_IOS" >> "$GITHUB_OUTPUT"
 
-      - name: Build unsigned iOS Simulator app and test bundle (xcodebuild)
+      - name: Build iOS Simulator app and test bundles (xcodebuild)
+        timeout-minutes: 8
         run: |
           set -o pipefail
           xcodebuild \
@@ -87,16 +88,16 @@ jobs:
             -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build-ios/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
             clean build-for-testing 2>&1 | tee build-ios/logs/xcodebuild-build.log
 
-      - name: Run unit and UI tests on iOS Simulator
-        timeout-minutes: 12
+      - name: Run unit tests on iOS Simulator
+        timeout-minutes: 5
         run: |
           set -o pipefail
-          rm -rf build-ios/AaharNestTests.xcresult
+          rm -rf build-ios/AaharNestUnitTests.xcresult
           xcodebuild \
             -project ios/AaharNest.xcodeproj \
             -scheme AaharNest \
@@ -104,22 +105,43 @@ jobs:
             -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build-ios/DerivedData \
-            -resultBundlePath build-ios/AaharNestTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            -resultBundlePath build-ios/AaharNestUnitTests.xcresult \
+            -only-testing:AaharNestTests \
             -parallel-testing-enabled NO \
-            test-without-building 2>&1 | tee build-ios/logs/xcodebuild-test.log
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            test-without-building 2>&1 | tee build-ios/logs/xcodebuild-unit-test.log
+
+      - name: Run UI smoke tests on iOS Simulator
+        timeout-minutes: 6
+        run: |
+          set -o pipefail
+          rm -rf build-ios/AaharNestUITests.xcresult
+          xcodebuild \
+            -project ios/AaharNest.xcodeproj \
+            -scheme AaharNest \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-ios/DerivedData \
+            -resultBundlePath build-ios/AaharNestUITests.xcresult \
+            -only-testing:AaharNestUITests \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            test-without-building 2>&1 | tee build-ios/logs/xcodebuild-ui-test.log
 
       - name: Boot simulator, install app, launch & capture simctl screenshot
-        timeout-minutes: 5
+        timeout-minutes: 4
         run: |
           set -euo pipefail
           SIM_ID="${{ steps.sim.outputs.udid }}"
           APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
 
           python3 - <<PY
-          import subprocess, sys, time
+          import subprocess, time
 
           sim_id = "$SIM_ID"
           app_path = "$APP_PATH"
@@ -152,9 +174,9 @@ jobs:
           set +e
           mkdir -p build-ios/screenshots build-ios/xcresult-attachments build-ios/logs
 
-          if [ -d build-ios/AaharNestTests.xcresult ]; then
+          if [ -d build-ios/AaharNestUITests.xcresult ]; then
             xcrun xcresulttool export attachments \
-              --path build-ios/AaharNestTests.xcresult \
+              --path build-ios/AaharNestUITests.xcresult \
               --output-path build-ios/xcresult-attachments > build-ios/logs/xcresult-export.log 2>&1 || true
 
             python3 - <<'PY'
@@ -207,7 +229,12 @@ jobs:
           PY
 
             xcrun xcresulttool get test-results summary \
-              --path build-ios/AaharNestTests.xcresult > build-ios/logs/xcresult-summary.json 2>&1 || true
+              --path build-ios/AaharNestUITests.xcresult > build-ios/logs/xcresult-ui-summary.json 2>&1 || true
+          fi
+
+          if [ -d build-ios/AaharNestUnitTests.xcresult ]; then
+            xcrun xcresulttool get test-results summary \
+              --path build-ios/AaharNestUnitTests.xcresult > build-ios/logs/xcresult-unit-summary.json 2>&1 || true
           fi
 
           {
@@ -221,14 +248,21 @@ jobs:
               cat build-ios/logs/simctl-launch.log
               echo ""
             fi
-            if [ -f build-ios/logs/xcodebuild-test.log ]; then
-              echo "XCTest Cases:"
-              grep -E "Test Case '-\[.*\]' (passed|failed)|Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" build-ios/logs/xcodebuild-test.log || true
+            for logfile in build-ios/logs/xcodebuild-unit-test.log build-ios/logs/xcodebuild-ui-test.log; do
+              if [ -f "$logfile" ]; then
+                echo "=== $logfile ==="
+                grep -E "Test Case '-\[.*\]' (passed|failed)|Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" "$logfile" || true
+                echo ""
+              fi
+            done
+            if [ -f build-ios/logs/xcresult-unit-summary.json ]; then
+              echo "Unit xcresult summary:"
+              cat build-ios/logs/xcresult-unit-summary.json
               echo ""
             fi
-            if [ -f build-ios/logs/xcresult-summary.json ]; then
-              echo "xcresult summary:"
-              cat build-ios/logs/xcresult-summary.json
+            if [ -f build-ios/logs/xcresult-ui-summary.json ]; then
+              echo "UI xcresult summary:"
+              cat build-ios/logs/xcresult-ui-summary.json
               echo ""
             fi
             echo "Screenshots in build-ios/screenshots:"
@@ -265,7 +299,6 @@ jobs:
             echo "- **Status:** Success"
             echo "- **Simulator:** ${{ steps.sim.outputs.name }} (iOS ${{ steps.sim.outputs.ios_version }})"
             echo "- **Bundle Identifier:** \`com.aaharnest.ios\`"
-            echo "- **Signing:** Unsigned Simulator Build (\`CODE_SIGNING_ALLOWED=NO\`)"
             echo "- **Embedded Brand Photos:** $PHOTO_COUNT"
             echo "- **Embedded Category Assets:** $CAT_COUNT"
             echo "- **Screenshots Generated:** $SHOT_COUNT"
@@ -301,7 +334,8 @@ jobs:
           name: AaharNest-iOS-Test-Reports
           path: |
             build-ios/logs
-            build-ios/AaharNestTests.xcresult
+            build-ios/AaharNestUnitTests.xcresult
+            build-ios/AaharNestUITests.xcresult
           if-no-files-found: warn
           retention-days: 14
 
