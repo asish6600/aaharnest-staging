@@ -26,9 +26,8 @@ jobs:
       - name: Select stable Xcode toolchain & inspect environment
         run: |
           set -euo pipefail
-          mkdir -p build-ios/logs
+          mkdir -p build-ios/logs build-ios/screenshots
 
-          # Pick default stable Xcode if available; fall back to highest non-beta Xcode installed.
           STABLE_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi "beta" | sort -V | tail -n 1 || true)
           if [ -z "$STABLE_XCODE" ] && [ -d "/Applications/Xcode.app" ]; then
             STABLE_XCODE="/Applications/Xcode.app"
@@ -38,7 +37,7 @@ jobs:
           fi
 
           xcode-select -p
-          xcodebuild -version
+          xcodebuild -version | tee build-ios/logs/xcode-version.log
           xcodebuild -showsdks
 
       - name: Inspect Xcode project and schemes
@@ -51,23 +50,32 @@ jobs:
         run: |
           set -euo pipefail
           xcrun simctl list devices available iPhone | tee build-ios/logs/simulators.log
-          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)
+          python3 - <<'PY' > build-ios/logs/selected-sim.txt
+          import json, subprocess, sys
+
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True)
+          data = json.loads(raw)
           candidates = []
           for runtime, devices in data.get("devices", {}).items():
               if "iOS" not in runtime:
                   continue
+              ios_ver = runtime.split("SimRuntime.iOS-")[-1].replace("-", ".")
               for d in devices:
-                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      candidates.append((runtime, d.get("name", ""), d["udid"]))
+                  name = d.get("name", "")
+                  if d.get("isAvailable") and "iPhone" in name:
+                      candidates.append((runtime, name, d["udid"], ios_ver))
           candidates.sort(key=lambda item: (item[0], item[1]))
           if not candidates:
-              sys.exit(1)
-          print(candidates[-1][2])
-          ')
-          echo "Selected Simulator UDID: $SIM_ID"
+              sys.exit("No available iPhone simulator found on runner.")
+          runtime, name, udid, ios_ver = candidates[-1]
+          print(f"{udid}|{name}|{ios_ver}|{runtime}")
+          PY
+
+          IFS='|' read -r SIM_ID SIM_NAME SIM_IOS SIM_RUNTIME < build-ios/logs/selected-sim.txt
+          echo "Selected Simulator: $SIM_NAME (iOS $SIM_IOS) [$SIM_ID]"
           echo "udid=$SIM_ID" >> "$GITHUB_OUTPUT"
+          echo "name=$SIM_NAME" >> "$GITHUB_OUTPUT"
+          echo "ios_version=$SIM_IOS" >> "$GITHUB_OUTPUT"
 
       - name: Build unsigned iOS Simulator app and test bundle (xcodebuild)
         run: |
@@ -84,7 +92,21 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             clean build-for-testing 2>&1 | tee build-ios/logs/xcodebuild-build.log
 
-      - name: Run unit tests on iOS Simulator
+      - name: Boot simulator, install app, launch & capture splash screenshot
+        run: |
+          set -euo pipefail
+          SIM_ID="${{ steps.sim.outputs.udid }}"
+          APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
+
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl install "$SIM_ID" "$APP_PATH"
+          xcrun simctl launch "$SIM_ID" com.aaharnest.ios | tee build-ios/logs/simctl-launch.log
+          sleep 1
+          xcrun simctl io "$SIM_ID" screenshot build-ios/screenshots/01-splash-simctl.png
+          xcrun simctl terminate "$SIM_ID" com.aaharnest.ios || true
+
+      - name: Run unit and UI tests on iOS Simulator
         run: |
           set -o pipefail
           rm -rf build-ios/AaharNestTests.xcresult
@@ -101,7 +123,89 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             test-without-building 2>&1 | tee build-ios/logs/xcodebuild-test.log
 
-      - name: Verify built app bundle and BrandAssets
+      - name: Extract UI test screenshots and generate test execution summary
+        if: always()
+        run: |
+          set +e
+          mkdir -p build-ios/screenshots build-ios/xcresult-attachments build-ios/logs
+
+          if [ -d build-ios/AaharNestTests.xcresult ]; then
+            xcrun xcresulttool export attachments \
+              --path build-ios/AaharNestTests.xcresult \
+              --output-path build-ios/xcresult-attachments > build-ios/logs/xcresult-export.log 2>&1 || true
+
+            python3 - <<'PY'
+          import json, os, shutil
+
+          manifest_path = "build-ios/xcresult-attachments/manifest.json"
+          out_dir = "build-ios/screenshots"
+          if os.path.exists(manifest_path):
+              with open(manifest_path, "r", encoding="utf-8") as f:
+                  manifest = json.load(f)
+              entries = manifest if isinstance(manifest, list) else manifest.get("attachments", [])
+              for item in entries:
+                  attachments = item.get("attachments", [item]) if isinstance(item, dict) else []
+                  for att in attachments:
+                      exported = att.get("exportedFileName") or att.get("fileName")
+                      suggested = att.get("suggestedHumanReadableName") or exported
+                      if not exported:
+                          continue
+                      src = os.path.join("build-ios/xcresult-attachments", exported)
+                      if not os.path.exists(src):
+                          continue
+                      base = os.path.basename(suggested)
+                      # Strip Xcode's "_0_<UUID>" suffix if present in suggestedHumanReadableName
+                      if not base.lower().endswith(".png"):
+                          base = f"{base}.png"
+                      # Map known prefixes cleanly if Xcode appended random suffixes
+                      for prefix in [
+                          "01-splash-screen",
+                          "02-home-screen",
+                          "03-categories-screen",
+                          "04-search-screen",
+                          "05-product-listing",
+                          "06-product-details",
+                          "07-cart-screen",
+                          "08-account-screen",
+                      ]:
+                          if base.startswith(prefix):
+                              base = f"{prefix}.png"
+                              break
+                      shutil.copy2(src, os.path.join(out_dir, base))
+          PY
+
+            xcrun xcresulttool get test-results summary \
+              --path build-ios/AaharNestTests.xcresult > build-ios/logs/xcresult-summary.json 2>&1 || true
+          fi
+
+          {
+            echo "AaharNest iOS Simulator Test Execution Summary"
+            echo "============================================="
+            echo "Simulator: ${{ steps.sim.outputs.name }} (iOS ${{ steps.sim.outputs.ios_version }})"
+            echo "UDID: ${{ steps.sim.outputs.udid }}"
+            echo ""
+            if [ -f build-ios/logs/simctl-launch.log ]; then
+              echo "simctl launch output:"
+              cat build-ios/logs/simctl-launch.log
+              echo ""
+            fi
+            if [ -f build-ios/logs/xcodebuild-test.log ]; then
+              echo "XCTest Cases:"
+              grep -E "Test Case '-\[.*\]' (passed|failed)|Test Suite '.*' (passed|failed)|Executed [0-9]+ tests" build-ios/logs/xcodebuild-test.log || true
+              echo ""
+            fi
+            if [ -f build-ios/logs/xcresult-summary.json ]; then
+              echo "xcresult summary:"
+              cat build-ios/logs/xcresult-summary.json
+              echo ""
+            fi
+            echo "Screenshots in build-ios/screenshots:"
+            ls -lh build-ios/screenshots || true
+          } > build-ios/logs/test-execution-summary.txt
+
+          cat build-ios/logs/test-execution-summary.txt
+
+      - name: Verify built app bundle, BrandAssets & screenshots
         run: |
           set -euo pipefail
           APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
@@ -116,50 +220,62 @@ jobs:
 
           PHOTO_COUNT=$(find "$APP_PATH/BrandAssets/brand_photos" -type f -name "*.webp" | wc -l | tr -d ' ')
           CAT_COUNT=$(find "$APP_PATH/BrandAssets/m" -type f -name "*.webp" | wc -l | tr -d ' ')
-          echo "Simulator app verified at $APP_PATH ($PHOTO_COUNT product photos, $CAT_COUNT category images)"
+          SHOT_COUNT=$(find build-ios/screenshots -maxdepth 1 -type f -name "*.png" | wc -l | tr -d ' ')
+          echo "Verified $APP_PATH ($PHOTO_COUNT photos, $CAT_COUNT category images, $SHOT_COUNT screenshots)"
+
+          if [ "$SHOT_COUNT" -lt 8 ]; then
+            echo "::warning title=Fewer Screenshots Than Expected::Found $SHOT_COUNT PNG screenshot(s) in build-ios/screenshots"
+          fi
 
           {
-            echo "### AaharNest iOS Simulator Build & Tests"
+            echo "### AaharNest iOS Simulator Build & Browser Testing"
             echo "- **Status:** Success"
+            echo "- **Simulator:** ${{ steps.sim.outputs.name }} (iOS ${{ steps.sim.outputs.ios_version }})"
             echo "- **Bundle Identifier:** \`com.aaharnest.ios\`"
             echo "- **Signing:** Unsigned Simulator Build (\`CODE_SIGNING_ALLOWED=NO\`)"
             echo "- **Embedded Brand Photos:** $PHOTO_COUNT"
             echo "- **Embedded Category Assets:** $CAT_COUNT"
+            echo "- **Screenshots Generated:** $SHOT_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Report iOS build failure summary
+      - name: Report iOS build or test failure summary
         if: failure()
         run: |
-          echo "::error title=iOS Simulator Build or Test Failed::Review the xcodebuild logs in AaharNest-iOS-Build-Reports."
+          echo "::error title=iOS Simulator Build or Test Failed::Review logs and screenshots in AaharNest-iOS-Test-Reports."
           {
-            echo "### AaharNest iOS Simulator Build Failed"
-            echo "Download \`AaharNest-iOS-Build-Reports\` for full logs and \`.xcresult\`."
-            if [ -f build-ios/logs/xcodebuild-build.log ]; then
+            echo "### AaharNest iOS Simulator Build or Test Failed"
+            echo "Download \`AaharNest-iOS-Test-Reports\` and \`AaharNest-iOS-Screenshots\` for details."
+            if [ -f build-ios/logs/test-execution-summary.txt ]; then
               echo '```text'
-              tail -n 60 build-ios/logs/xcodebuild-build.log
-              echo '```'
-            fi
-            if [ -f build-ios/logs/xcodebuild-test.log ]; then
-              echo '```text'
-              tail -n 60 build-ios/logs/xcodebuild-test.log
+              cat build-ios/logs/test-execution-summary.txt
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload iOS Simulator .app artifact
+      - name: Upload AaharNest-iOS-Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-iOS-Screenshots
+          path: build-ios/screenshots
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload AaharNest-iOS-Test-Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-iOS-Test-Reports
+          path: |
+            build-ios/logs
+            build-ios/AaharNestTests.xcresult
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload AaharNest-iOS-Simulator-App
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: AaharNest-iOS-Simulator-App
           path: build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app
           retention-days: 7
-
-      - name: Upload build logs and test results (.xcresult)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: AaharNest-iOS-Build-Reports
-          path: |
-            build-ios/logs
-            build-ios/AaharNestTests.xcresult
-          retention-days: 14

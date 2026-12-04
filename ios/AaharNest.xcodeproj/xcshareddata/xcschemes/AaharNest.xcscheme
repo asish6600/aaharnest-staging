@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A20000000000000000000008"
+               BlueprintIdentifier = "A2000000000000000000000A"
                BuildableName = "AaharNest.app"
                BlueprintName = "AaharNest"
                ReferencedContainer = "container:AaharNest.xcodeproj">
@@ -34,9 +34,20 @@
             parallelizable = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A20000000000000000000009"
+               BlueprintIdentifier = "A2000000000000000000000B"
                BuildableName = "AaharNestTests.xctest"
                BlueprintName = "AaharNestTests"
+               ReferencedContainer = "container:AaharNest.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A2000000000000000000000C"
+               BuildableName = "AaharNestUITests.xctest"
+               BlueprintName = "AaharNestUITests"
                ReferencedContainer = "container:AaharNest.xcodeproj">
             </BuildableReference>
          </TestableReference>
@@ -56,7 +67,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A20000000000000000000008"
+            BlueprintIdentifier = "A2000000000000000000000A"
             BuildableName = "AaharNest.app"
             BlueprintName = "AaharNest"
             ReferencedContainer = "container:AaharNest.xcodeproj">
@@ -73,7 +84,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A20000000000000000000008"
+            BlueprintIdentifier = "A2000000000000000000000A"
             BuildableName = "AaharNest.app"
             BlueprintName = "AaharNest"
             ReferencedContainer = "container:AaharNest.xcodeproj">

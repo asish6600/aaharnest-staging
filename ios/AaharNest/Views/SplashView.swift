@@ -32,11 +32,13 @@ struct SplashView: View {
                 AaharNestLogoMark(size: 112)
                     .scaleEffect(logoScale)
                     .opacity(logoOpacity)
+                    .accessibilityIdentifier("splash_logo")
 
                 VStack(spacing: 5) {
                     Text("AaharNest")
                         .font(AaharNestTypography.editorialHeadline(32, weight: .bold))
                         .foregroundColor(AaharNestColors.deepForest)
+                        .accessibilityIdentifier("splash_brand_title")
 
                     Text("Pure. Genuine. Authentic Indian.")
                         .font(AaharNestTypography.body(14, weight: .medium))

@@ -31,6 +31,7 @@ struct SearchView: View {
                     TextField("Search ragi, mustard oil, moong dal, turmeric...", text: $query)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("search_query_field")
                     if !query.isEmpty {
                         Button {
                             query = ""

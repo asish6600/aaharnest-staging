@@ -166,6 +166,7 @@ struct ProductListView: View {
             Text("\(filteredProducts.count)")
                 .font(AaharNestTypography.body(12, weight: .semibold))
                 .foregroundColor(AaharNestColors.mutedSageText)
+                .accessibilityIdentifier("product_list_count")
 
             Button {
                 isGridView.toggle()

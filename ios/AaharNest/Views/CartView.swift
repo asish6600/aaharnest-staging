@@ -298,6 +298,7 @@ struct CartView: View {
                     .background(AaharNestColors.deepForest)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            .accessibilityIdentifier("cart_place_order_button")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

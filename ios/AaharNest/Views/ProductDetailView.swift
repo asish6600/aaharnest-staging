@@ -68,6 +68,7 @@ struct ProductDetailView: View {
                         Text(product.name)
                             .font(AaharNestTypography.editorialHeadline(23, weight: .bold))
                             .foregroundColor(AaharNestColors.deepForest)
+                            .accessibilityIdentifier("pdp_product_title")
 
                         if !product.odiaName.isEmpty {
                             Text("Odia name: \(product.odiaName)")
@@ -268,6 +269,7 @@ struct ProductDetailView: View {
                         .background(AaharNestColors.deepForest)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                .accessibilityIdentifier("pdp_add_to_cart_button")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

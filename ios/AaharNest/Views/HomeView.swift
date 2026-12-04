@@ -89,6 +89,7 @@ struct HomeView: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("home_search_bar")
     }
 
     private var heroBanner: some View {
@@ -328,6 +329,7 @@ struct HomeView: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("home_build_box_card")
     }
 
     private var odishaStaplesSection: some View {

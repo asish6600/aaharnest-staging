@@ -58,6 +58,7 @@ struct AuthView: View {
                     .foregroundColor(AaharNestColors.primaryGreen)
                     .padding(.vertical, 10)
                 }
+                .accessibilityIdentifier("guest_browse_button")
 
                 Button {
                     showEnvironmentSheet = true

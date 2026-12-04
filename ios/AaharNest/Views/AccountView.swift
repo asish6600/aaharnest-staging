@@ -102,6 +102,7 @@ struct AccountView: View {
                                 .background(AaharNestColors.deepForest)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
+                        .accessibilityIdentifier("account_sign_in_button")
                     }
                 }
             }
@@ -122,6 +123,7 @@ struct AccountView: View {
                 Text(store.session.isSignedIn ? store.session.displayName : "Guest Browser")
                     .font(AaharNestTypography.editorialHeadline(19, weight: .bold))
                     .foregroundColor(AaharNestColors.deepForest)
+                    .accessibilityIdentifier("account_profile_name")
                 Text(store.session.isSignedIn ? store.session.email : "Sign in to sync your verified session")
                     .font(AaharNestTypography.body(13))
                     .foregroundColor(AaharNestColors.mutedSageText)

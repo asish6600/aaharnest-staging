@@ -71,6 +71,7 @@ struct CategoriesView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("category_card_\(category.slug)")
                     }
                 }
             }

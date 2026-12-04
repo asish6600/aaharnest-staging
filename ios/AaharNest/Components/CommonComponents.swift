@@ -94,6 +94,9 @@ struct TopAnnouncementMarquee: View {
         .frame(height: 30)
         .background(AaharNestColors.deepForest)
         .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(bannerCopy)
+        .accessibilityIdentifier("announcement_marquee")
     }
 
     private var marqueeText: some View {
@@ -123,6 +126,7 @@ struct AaharNestHeaderBar: View {
     var body: some View {
         HStack(spacing: 10) {
             AaharNestLogoMark(size: 40)
+                .accessibilityIdentifier("header_logo_mark")
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("AaharNest")
@@ -284,6 +288,7 @@ struct ProductCardView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("product_card_\(product.slug)")
 
                 HStack(alignment: .top) {
                     badgeView
