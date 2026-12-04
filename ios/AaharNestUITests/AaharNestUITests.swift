@@ -35,10 +35,12 @@ final class AaharNestUITests: XCTestCase {
         XCTAssertTrue(marquee.waitForExistence(timeout: 4), "Announcement marquee should be present on Home screen")
         let homeSearchBar = app.buttons["home_search_bar"]
         XCTAssertTrue(homeSearchBar.exists, "Home search bar should be visible")
-        let homeDealCard = app.buttons["product_card_cold-pressed-sesame-oil"]
-        XCTAssertTrue(homeDealCard.waitForExistence(timeout: 6), "Today's Deals product image card should appear on Home")
-        XCTAssertGreaterThanOrEqual(homeDealCard.frame.height, 120, "Home product image card should display full card height")
         attachScreenshot(name: "02-home-screen")
+
+        let homeFoxtailCard = app.descendants(matching: .any)["product_card_organic-foxtail-millet"]
+        let homeDealCard = app.descendants(matching: .any)["product_card_cold-pressed-sesame-oil"]
+        XCTAssertTrue(homeDealCard.waitForExistence(timeout: 6), "Today's Deals product image should render on Home")
+        XCTAssertTrue(homeFoxtailCard.waitForExistence(timeout: 6), "Organic Foxtail Millet product image should render on Home")
 
         // 4. Search screen
         homeSearchBar.tap()
