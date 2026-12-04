@@ -34,6 +34,10 @@ enum AppConfig {
     static let freeShippingThreshold = 499
     static let standardShippingFee = 49
 
+    static var isUITesting: Bool {
+        ProcessInfo.processInfo.arguments.contains("-UITesting")
+    }
+
     static func normalizedBaseURL(from raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

@@ -134,7 +134,7 @@ final class StoreViewModel: ObservableObject {
 
         async let minimumSplashDelay: Void = splashMinimumWait()
 
-        if ProcessInfo.processInfo.arguments.contains("-UITesting") {
+        if AppConfig.isUITesting {
             await minimumSplashDelay
             authStep = .emailEntry
             rootScreen = .auth

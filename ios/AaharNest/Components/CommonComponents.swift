@@ -109,7 +109,7 @@ struct TopAnnouncementMarquee: View {
     }
 
     private func startScroll(width: CGFloat) {
-        guard width > 0, abs(textWidth - width) > 1 else { return }
+        guard !AppConfig.isUITesting, width > 0, abs(textWidth - width) > 1 else { return }
         textWidth = width
         scrollOffset = 0
         withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) {
@@ -257,7 +257,7 @@ struct MetallicAddButton: View {
         }
         .buttonStyle(.plain)
         .onAppear {
-            guard enableShine else { return }
+            guard enableShine, !AppConfig.isUITesting else { return }
             withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: false).delay(0.4)) {
                 shineOffset = 1.4
             }
@@ -373,8 +373,12 @@ struct ProductCardView: View {
         )
         .onAppear {
             if product.isTodaysDeal {
-                withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                if AppConfig.isUITesting {
                     dealPulse = true
+                } else {
+                    withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                        dealPulse = true
+                    }
                 }
             }
         }

@@ -48,6 +48,13 @@ struct SplashView: View {
             }
         }
         .onAppear {
+            if AppConfig.isUITesting {
+                logoScale = 1.0
+                logoOpacity = 1.0
+                glowScale = 1.0
+                glowOpacity = 0.35
+                return
+            }
             withAnimation(.easeOut(duration: 0.75)) {
                 logoScale = 1.0
                 logoOpacity = 1.0
