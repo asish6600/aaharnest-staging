@@ -435,7 +435,7 @@ enum CatalogData {
     static func bestSellers() -> [Product] {
         allProducts
             .filter { !$0.isCombo && $0.topSellerRank != nil }
-            .sorted { ($0.topSellerRank ?? Int.MAX_VALUE) < ($1.topSellerRank ?? Int.MAX_VALUE) }
+            .sorted { ($0.topSellerRank ?? Int.max) < ($1.topSellerRank ?? Int.max) }
     }
 
     static func featuredOdishaStaples() -> [Product] {
@@ -462,8 +462,8 @@ enum CatalogData {
         allProducts
             .filter { BoxDiscountEngine.isEligible(categorySlug: $0.category) }
             .sorted {
-                let lhsRank = $0.topSellerRank ?? Int.MAX_VALUE
-                let rhsRank = $1.topSellerRank ?? Int.MAX_VALUE
+                let lhsRank = $0.topSellerRank ?? Int.max
+                let rhsRank = $1.topSellerRank ?? Int.max
                 if lhsRank != rhsRank { return lhsRank < rhsRank }
                 return $0.name < $1.name
             }
@@ -517,8 +517,8 @@ enum CatalogData {
             return filtered.sorted { $0.name < $1.name }
         default:
             return filtered.sorted {
-                let lhsRank = $0.topSellerRank ?? Int.MAX_VALUE
-                let rhsRank = $1.topSellerRank ?? Int.MAX_VALUE
+                let lhsRank = $0.topSellerRank ?? Int.max
+                let rhsRank = $1.topSellerRank ?? Int.max
                 if lhsRank != rhsRank { return lhsRank < rhsRank }
                 if $0.isTodaysDeal != $1.isTodaysDeal { return $0.isTodaysDeal && !$1.isTodaysDeal }
                 return $0.name < $1.name
