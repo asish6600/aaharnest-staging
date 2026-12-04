@@ -1,0 +1,221 @@
+name: Build AaharNest iOS Device IPA
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "ios/AaharNest/**"
+      - "ios/AaharNest.xcodeproj/**"
+      - ".github/workflows/build-ios-device-ipa.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-device-ipa:
+    name: Build Unsigned iOS Device IPA (iphoneos)
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select stable Xcode toolchain & inspect environment
+        run: |
+          set -euo pipefail
+          mkdir -p build-ios-device/logs build-ios-device/ipa-staging/Payload build-ios-device/output
+
+          STABLE_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi "beta" | sort -V | tail -n 1 || true)
+          if [ -z "$STABLE_XCODE" ] && [ -d "/Applications/Xcode.app" ]; then
+            STABLE_XCODE="/Applications/Xcode.app"
+          fi
+          if [ -n "$STABLE_XCODE" ]; then
+            sudo xcode-select -s "$STABLE_XCODE/Contents/Developer"
+          fi
+
+          xcode-select -p | tee build-ios-device/logs/xcode-version.log
+          xcodebuild -version | tee -a build-ios-device/logs/xcode-version.log
+          xcodebuild -showsdks | tee build-ios-device/logs/sdks.log
+          xcodebuild -project ios/AaharNest.xcodeproj -list | tee build-ios-device/logs/project-list.log
+
+      - name: Build unsigned app for generic iOS device (iphoneos)
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          set +e
+          xcodebuild \
+            -project ios/AaharNest.xcodeproj \
+            -scheme AaharNest \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build-ios-device/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            clean build 2>&1 | tee build-ios-device/logs/xcodebuild-device-build.log
+          BUILD_EXIT=$?
+          set -e
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo "::error title=Device Build Failed::xcodebuild iphoneos build exited with status $BUILD_EXIT"
+            echo "=== Last 150 lines of xcodebuild-device-build.log ==="
+            tail -n 150 build-ios-device/logs/xcodebuild-device-build.log || true
+            exit "$BUILD_EXIT"
+          fi
+
+      - name: Package .app into IPA (Payload/AaharNest.app)
+        run: |
+          set -euo pipefail
+          APP_PATH="build-ios-device/DerivedData/Build/Products/Debug-iphoneos/AaharNest.app"
+          IPA_PATH="build-ios-device/output/AaharNest-Debug-DeviceFarm.ipa"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error title=Missing Device .app::Expected bundle not found at $APP_PATH"
+            exit 1
+          fi
+
+          rm -rf build-ios-device/ipa-staging/Payload/AaharNest.app "$IPA_PATH"
+          ditto "$APP_PATH" build-ios-device/ipa-staging/Payload/AaharNest.app
+
+          (
+            cd build-ios-device/ipa-staging
+            zip -qry "../../$IPA_PATH" Payload
+          )
+
+          ls -lh "$IPA_PATH"
+
+      - name: Validate device app bundle, architecture, assets & IPA structure
+        run: |
+          set -euo pipefail
+          APP_PATH="build-ios-device/DerivedData/Build/Products/Debug-iphoneos/AaharNest.app"
+          IPA_PATH="build-ios-device/output/AaharNest-Debug-DeviceFarm.ipa"
+          PLIST_PATH="$APP_PATH/Info.plist"
+          EXEC_PATH="$APP_PATH/AaharNest"
+
+          if [ ! -f "$PLIST_PATH" ]; then
+            echo "::error title=Missing Info.plist::Not found at $PLIST_PATH"
+            exit 1
+          fi
+          if [ ! -f "$EXEC_PATH" ]; then
+            echo "::error title=Missing Executable::Not found at $EXEC_PATH"
+            exit 1
+          fi
+
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST_PATH")
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$PLIST_PATH" || true)
+          PLATFORM_NAME=$(/usr/libexec/PlistBuddy -c "Print :DTPlatformName" "$PLIST_PATH" || true)
+          SUPPORTED_PLATFORMS=$(/usr/libexec/PlistBuddy -c "Print :CFBundleSupportedPlatforms:0" "$PLIST_PATH" || true)
+
+          if [ "$BUNDLE_ID" != "com.aaharnest.ios" ]; then
+            echo "::error title=Bundle ID Mismatch::Expected com.aaharnest.ios, found $BUNDLE_ID"
+            exit 1
+          fi
+
+          LIPO_INFO=$(lipo -info "$EXEC_PATH")
+          FILE_INFO=$(file "$EXEC_PATH")
+          VTOOL_INFO=$(vtool -show-build "$EXEC_PATH" 2>&1 || otool -l "$EXEC_PATH" | grep -A 5 -E "LC_BUILD_VERSION|LC_VERSION_MIN")
+
+          echo "$LIPO_INFO" | grep -q "arm64" || {
+            echo "::error title=Architecture Mismatch::Executable is not arm64: $LIPO_INFO"
+            exit 1
+          }
+          if echo "$VTOOL_INFO" | grep -qi "IOSSIMULATOR"; then
+            echo "::error title=Simulator Binary Detected::Executable targets iOS Simulator instead of physical iOS device."
+            exit 1
+          fi
+          if ! echo "$VTOOL_INFO" | grep -qiE "platform IOS|LC_VERSION_MIN_IPHONEOS|platform 2"; then
+            echo "::error title=Platform Verification Failed::Could not confirm physical iOS device platform in Mach-O headers."
+            exit 1
+          fi
+
+          ASSETS_CAR_STATUS="absent"
+          if [ -f "$APP_PATH/Assets.car" ]; then
+            ASSETS_CAR_STATUS="present"
+          fi
+          if [ ! -f "$APP_PATH/BrandAssets/aaharnest-mark.png" ]; then
+            echo "::error title=Missing Brand Logo::BrandAssets/aaharnest-mark.png missing from $APP_PATH"
+            exit 1
+          fi
+
+          PHOTO_COUNT=$(find "$APP_PATH/BrandAssets/brand_photos" -type f -name "*.webp" | wc -l | tr -d ' ')
+          CAT_COUNT=$(find "$APP_PATH/BrandAssets/m" -type f -name "*.webp" | wc -l | tr -d ' ')
+          if [ "$PHOTO_COUNT" -lt 112 ] || [ "$CAT_COUNT" -lt 36 ]; then
+            echo "::error title=Missing BrandAssets::Expected >=112 product photos and >=36 category images, found $PHOTO_COUNT / $CAT_COUNT"
+            exit 1
+          fi
+
+          unzip -l "$IPA_PATH" > build-ios-device/logs/ipa-contents.txt
+          grep -q "Payload/AaharNest.app/Info.plist" build-ios-device/logs/ipa-contents.txt
+          grep -q "Payload/AaharNest.app/AaharNest" build-ios-device/logs/ipa-contents.txt
+          grep -q "Payload/AaharNest.app/BrandAssets/aaharnest-mark.png" build-ios-device/logs/ipa-contents.txt
+
+          IPA_SIZE=$(du -h "$IPA_PATH" | cut -f1)
+          IPA_SHA256=$(shasum -a 256 "$IPA_PATH" | awk '{print $1}')
+
+          {
+            echo "AaharNest iOS Device IPA Validation Report"
+            echo "=========================================="
+            echo "Target Purpose: AWS Device Farm remote testing (unsigned Debug build; AWS re-signs on upload)"
+            echo "App Bundle: $APP_PATH"
+            echo "IPA Path: $IPA_PATH ($IPA_SIZE)"
+            echo "IPA SHA-256: $IPA_SHA256"
+            echo "CFBundleIdentifier: $BUNDLE_ID"
+            echo "MinimumOSVersion: $MIN_OS"
+            echo "DTPlatformName: $PLATFORM_NAME"
+            echo "CFBundleSupportedPlatforms[0]: $SUPPORTED_PLATFORMS"
+            echo "lipo -info: $LIPO_INFO"
+            echo "file: $FILE_INFO"
+            echo "Mach-O Build Platform:"
+            echo "$VTOOL_INFO"
+            echo "Assets.car: $ASSETS_CAR_STATUS"
+            echo "BrandAssets/aaharnest-mark.png: present"
+            echo "BrandAssets/brand_photos/*.webp: $PHOTO_COUNT"
+            echo "BrandAssets/m/*.webp: $CAT_COUNT"
+            echo "IPA Payload/AaharNest.app check: passed"
+          } | tee build-ios-device/logs/package-validation.txt
+
+          {
+            echo "### AaharNest iOS Device IPA Build (AWS Device Farm)"
+            echo "- **Status:** Success (unsigned Debug \`iphoneos\` build — ready for AWS Device Farm upload, not App Store/direct sideload)"
+            echo "- **Artifact:** \`AaharNest-iOS-Device-IPA\` (\`$IPA_SIZE\`, SHA-256 \`$IPA_SHA256\`)"
+            echo "- **Bundle Identifier:** \`$BUNDLE_ID\`"
+            echo "- **Architecture / Platform:** \`$LIPO_INFO\` (\`$PLATFORM_NAME\`)"
+            echo "- **Minimum iOS Version:** $MIN_OS"
+            echo "- **Brand Assets:** $PHOTO_COUNT product photos, $CAT_COUNT category thumbnails, \`Assets.car\` ($ASSETS_CAR_STATUS)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report build failure summary
+        if: failure()
+        run: |
+          echo "::error title=iOS Device IPA Build Failed::Review xcodebuild-device-build.log in AaharNest-iOS-Device-Build-Logs."
+          {
+            echo "### AaharNest iOS Device IPA Build Failed"
+            if [ -f build-ios-device/logs/xcodebuild-device-build.log ]; then
+              echo '```text'
+              tail -n 80 build-ios-device/logs/xcodebuild-device-build.log
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload AaharNest-iOS-Device-IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-iOS-Device-IPA
+          path: build-ios-device/output/AaharNest-Debug-DeviceFarm.ipa
+          retention-days: 14
+
+      - name: Upload AaharNest-iOS-Device-Build-Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AaharNest-iOS-Device-Build-Logs
+          path: build-ios-device/logs
+          if-no-files-found: warn
+          retention-days: 14
