@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-device-ipa:
-    name: Build Unsigned iOS Device IPA (iphoneos)
+    name: Archive Unsigned iOS Device IPA (iphoneos)
     runs-on: macos-latest
     timeout-minutes: 20
 
@@ -42,10 +42,11 @@ jobs:
           xcodebuild -showsdks | tee build-ios-device/logs/sdks.log
           xcodebuild -project ios/AaharNest.xcodeproj -list | tee build-ios-device/logs/project-list.log
 
-      - name: Build unsigned app for generic iOS device (iphoneos)
+      - name: Archive unsigned app for generic iOS device (iphoneos)
         timeout-minutes: 12
         run: |
           set -o pipefail
+          rm -rf build-ios-device/AaharNest.xcarchive
           set +e
           xcodebuild \
             -project ios/AaharNest.xcodeproj \
@@ -53,35 +54,36 @@ jobs:
             -configuration Debug \
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
-            -derivedDataPath build-ios-device/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
+            -archivePath build-ios-device/AaharNest.xcarchive \
             CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM="" \
-            clean build 2>&1 | tee build-ios-device/logs/xcodebuild-device-build.log
-          BUILD_EXIT=$?
+            clean archive 2>&1 | tee build-ios-device/logs/xcodebuild-device-archive.log
+          ARCHIVE_EXIT=$?
           set -e
 
-          if [ "$BUILD_EXIT" -ne 0 ]; then
-            echo "::error title=Device Build Failed::xcodebuild iphoneos build exited with status $BUILD_EXIT"
-            echo "=== Last 150 lines of xcodebuild-device-build.log ==="
-            tail -n 150 build-ios-device/logs/xcodebuild-device-build.log || true
-            exit "$BUILD_EXIT"
+          if [ "$ARCHIVE_EXIT" -ne 0 ]; then
+            echo "::error title=Device Archive Failed::xcodebuild iphoneos archive exited with status $ARCHIVE_EXIT"
+            echo "=== Last 150 lines of xcodebuild-device-archive.log ==="
+            tail -n 150 build-ios-device/logs/xcodebuild-device-archive.log || true
+            exit "$ARCHIVE_EXIT"
           fi
 
-      - name: Package .app into IPA (Payload/AaharNest.app)
+      - name: Extract .app from archive and package AaharNest.ipa
         run: |
           set -euo pipefail
-          APP_PATH="build-ios-device/DerivedData/Build/Products/Debug-iphoneos/AaharNest.app"
-          IPA_PATH="build-ios-device/output/AaharNest-Debug-DeviceFarm.ipa"
+          ARCHIVE_APP="build-ios-device/AaharNest.xcarchive/Products/Applications/AaharNest.app"
+          IPA_PATH="build-ios-device/output/AaharNest.ipa"
 
-          if [ ! -d "$APP_PATH" ]; then
-            echo "::error title=Missing Device .app::Expected bundle not found at $APP_PATH"
+          if [ ! -d "$ARCHIVE_APP" ]; then
+            echo "::error title=Missing Archived App::Expected bundle not found at $ARCHIVE_APP"
+            find build-ios-device/AaharNest.xcarchive -maxdepth 4 || true
             exit 1
           fi
 
           rm -rf build-ios-device/ipa-staging/Payload/AaharNest.app "$IPA_PATH"
-          ditto "$APP_PATH" build-ios-device/ipa-staging/Payload/AaharNest.app
+          ditto "$ARCHIVE_APP" build-ios-device/ipa-staging/Payload/AaharNest.app
 
           (
             cd build-ios-device/ipa-staging
@@ -90,14 +92,18 @@ jobs:
 
           ls -lh "$IPA_PATH"
 
-      - name: Validate device app bundle, architecture, assets & IPA structure
+      - name: Validate IPA structure, bundle ID, device architecture & BrandAssets
         run: |
           set -euo pipefail
-          APP_PATH="build-ios-device/DerivedData/Build/Products/Debug-iphoneos/AaharNest.app"
-          IPA_PATH="build-ios-device/output/AaharNest-Debug-DeviceFarm.ipa"
+          APP_PATH="build-ios-device/ipa-staging/Payload/AaharNest.app"
+          IPA_PATH="build-ios-device/output/AaharNest.ipa"
           PLIST_PATH="$APP_PATH/Info.plist"
           EXEC_PATH="$APP_PATH/AaharNest"
 
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error title=Missing Payload App::Payload/AaharNest.app missing in staging."
+            exit 1
+          fi
           if [ ! -f "$PLIST_PATH" ]; then
             echo "::error title=Missing Info.plist::Not found at $PLIST_PATH"
             exit 1
@@ -150,6 +156,7 @@ jobs:
             exit 1
           fi
 
+          unzip -tq "$IPA_PATH" | tee build-ios-device/logs/ipa-zip-test.log
           unzip -l "$IPA_PATH" > build-ios-device/logs/ipa-contents.txt
           grep -q "Payload/AaharNest.app/Info.plist" build-ios-device/logs/ipa-contents.txt
           grep -q "Payload/AaharNest.app/AaharNest" build-ios-device/logs/ipa-contents.txt
@@ -161,8 +168,8 @@ jobs:
           {
             echo "AaharNest iOS Device IPA Validation Report"
             echo "=========================================="
-            echo "Target Purpose: AWS Device Farm remote testing (unsigned Debug build; AWS re-signs on upload)"
-            echo "App Bundle: $APP_PATH"
+            echo "Target Purpose: BrowserStack App Live remote testing (unsigned Debug iphoneos archive; BrowserStack re-signs on upload)"
+            echo "Archive App: build-ios-device/AaharNest.xcarchive/Products/Applications/AaharNest.app"
             echo "IPA Path: $IPA_PATH ($IPA_SIZE)"
             echo "IPA SHA-256: $IPA_SHA256"
             echo "CFBundleIdentifier: $BUNDLE_ID"
@@ -177,13 +184,14 @@ jobs:
             echo "BrandAssets/aaharnest-mark.png: present"
             echo "BrandAssets/brand_photos/*.webp: $PHOTO_COUNT"
             echo "BrandAssets/m/*.webp: $CAT_COUNT"
+            echo "IPA ZIP integrity (unzip -tq): passed"
             echo "IPA Payload/AaharNest.app check: passed"
           } | tee build-ios-device/logs/package-validation.txt
 
           {
-            echo "### AaharNest iOS Device IPA Build (AWS Device Farm)"
-            echo "- **Status:** Success (unsigned Debug \`iphoneos\` build — ready for AWS Device Farm upload, not App Store/direct sideload)"
-            echo "- **Artifact:** \`AaharNest-iOS-Device-IPA\` (\`$IPA_SIZE\`, SHA-256 \`$IPA_SHA256\`)"
+            echo "### AaharNest iOS Device IPA Archive (BrowserStack App Live)"
+            echo "- **Status:** Success (unsigned Debug \`iphoneos\` IPA — intended for BrowserStack App Live upload, not personal device sideload / App Store / TestFlight)"
+            echo "- **Artifact:** \`AaharNest-iOS-Device-IPA\` (\`AaharNest.ipa\`, \`$IPA_SIZE\`, SHA-256 \`$IPA_SHA256\`)"
             echo "- **Bundle Identifier:** \`$BUNDLE_ID\`"
             echo "- **Architecture / Platform:** \`$LIPO_INFO\` (\`$PLATFORM_NAME\`)"
             echo "- **Minimum iOS Version:** $MIN_OS"
@@ -193,12 +201,12 @@ jobs:
       - name: Report build failure summary
         if: failure()
         run: |
-          echo "::error title=iOS Device IPA Build Failed::Review xcodebuild-device-build.log in AaharNest-iOS-Device-Build-Logs."
+          echo "::error title=iOS Device IPA Build Failed::Review xcodebuild-device-archive.log in AaharNest-iOS-Device-Build-Reports."
           {
             echo "### AaharNest iOS Device IPA Build Failed"
-            if [ -f build-ios-device/logs/xcodebuild-device-build.log ]; then
+            if [ -f build-ios-device/logs/xcodebuild-device-archive.log ]; then
               echo '```text'
-              tail -n 80 build-ios-device/logs/xcodebuild-device-build.log
+              tail -n 80 build-ios-device/logs/xcodebuild-device-archive.log
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
@@ -208,14 +216,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AaharNest-iOS-Device-IPA
-          path: build-ios-device/output/AaharNest-Debug-DeviceFarm.ipa
+          path: build-ios-device/output/AaharNest.ipa
           retention-days: 14
 
-      - name: Upload AaharNest-iOS-Device-Build-Logs
+      - name: Upload AaharNest-iOS-Device-Build-Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: AaharNest-iOS-Device-Build-Logs
+          name: AaharNest-iOS-Device-Build-Reports
           path: build-ios-device/logs
           if-no-files-found: warn
           retention-days: 14
