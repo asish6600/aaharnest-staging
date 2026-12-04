@@ -92,37 +92,6 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             clean build-for-testing 2>&1 | tee build-ios/logs/xcodebuild-build.log
 
-      - name: Boot simulator, install app, launch & capture splash screenshot
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          SIM_ID="${{ steps.sim.outputs.udid }}"
-          APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
-
-          open -a Simulator --args -CurrentDeviceUDID "$SIM_ID" || true
-          xcrun simctl boot "$SIM_ID" || true
-
-          python3 - <<PY
-          import subprocess, time
-          sim_id = "$SIM_ID"
-          try:
-              subprocess.run(["xcrun", "simctl", "bootstatus", sim_id, "-b"], timeout=120, check=False)
-          except subprocess.TimeoutExpired:
-              print("bootstatus timed out after 120s; continuing if device reports Booted")
-          for _ in range(15):
-              out = subprocess.check_output(["xcrun", "simctl", "list", "devices"], text=True)
-              if f"{sim_id}) (Booted)" in out:
-                  print("Simulator confirmed Booted.")
-                  break
-              time.sleep(2)
-          PY
-
-          xcrun simctl install "$SIM_ID" "$APP_PATH"
-          xcrun simctl launch "$SIM_ID" com.aaharnest.ios | tee build-ios/logs/simctl-launch.log
-          sleep 2
-          xcrun simctl io "$SIM_ID" screenshot build-ios/screenshots/01-splash-simctl.png
-          xcrun simctl terminate "$SIM_ID" com.aaharnest.ios || true
-
       - name: Run unit and UI tests on iOS Simulator
         timeout-minutes: 12
         run: |
@@ -141,6 +110,41 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             test-without-building 2>&1 | tee build-ios/logs/xcodebuild-test.log
 
+      - name: Boot simulator, install app, launch & capture simctl screenshot
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          SIM_ID="${{ steps.sim.outputs.udid }}"
+          APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
+
+          python3 - <<PY
+          import subprocess, sys, time
+
+          sim_id = "$SIM_ID"
+          app_path = "$APP_PATH"
+
+          subprocess.run(["xcrun", "simctl", "boot", sim_id], check=False, timeout=60)
+          subprocess.run(["xcrun", "simctl", "bootstatus", sim_id, "-b"], check=True, timeout=120)
+          subprocess.run(["xcrun", "simctl", "install", sim_id, app_path], check=True, timeout=60)
+          launch = subprocess.run(
+              ["xcrun", "simctl", "launch", sim_id, "com.aaharnest.ios"],
+              check=True,
+              capture_output=True,
+              text=True,
+              timeout=60,
+          )
+          with open("build-ios/logs/simctl-launch.log", "w", encoding="utf-8") as f:
+              f.write(launch.stdout or "")
+          print(launch.stdout.strip())
+          time.sleep(1.0)
+          subprocess.run(
+              ["xcrun", "simctl", "io", sim_id, "screenshot", "build-ios/screenshots/01-splash-simctl.png"],
+              check=True,
+              timeout=60,
+          )
+          subprocess.run(["xcrun", "simctl", "terminate", sim_id, "com.aaharnest.ios"], check=False, timeout=30)
+          PY
+
       - name: Extract UI test screenshots and generate test execution summary
         if: always()
         run: |
@@ -156,7 +160,20 @@ jobs:
           import json, os, shutil
 
           manifest_path = "build-ios/xcresult-attachments/manifest.json"
+          att_dir = "build-ios/xcresult-attachments"
           out_dir = "build-ios/screenshots"
+          prefixes = [
+              "01-splash-screen",
+              "02-home-screen",
+              "03-categories-screen",
+              "04-search-screen",
+              "05-product-listing",
+              "06-product-details",
+              "07-cart-screen",
+              "08-account-screen",
+          ]
+
+          copied = 0
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
                   manifest = json.load(f)
@@ -168,28 +185,24 @@ jobs:
                       suggested = att.get("suggestedHumanReadableName") or exported
                       if not exported:
                           continue
-                      src = os.path.join("build-ios/xcresult-attachments", exported)
+                      src = os.path.join(att_dir, exported)
                       if not os.path.exists(src):
                           continue
                       base = os.path.basename(suggested)
-                      # Strip Xcode's "_0_<UUID>" suffix if present in suggestedHumanReadableName
                       if not base.lower().endswith(".png"):
                           base = f"{base}.png"
-                      # Map known prefixes cleanly if Xcode appended random suffixes
-                      for prefix in [
-                          "01-splash-screen",
-                          "02-home-screen",
-                          "03-categories-screen",
-                          "04-search-screen",
-                          "05-product-listing",
-                          "06-product-details",
-                          "07-cart-screen",
-                          "08-account-screen",
-                      ]:
+                      for prefix in prefixes:
                           if base.startswith(prefix):
                               base = f"{prefix}.png"
                               break
                       shutil.copy2(src, os.path.join(out_dir, base))
+                      copied += 1
+
+          if copied == 0 and os.path.isdir(att_dir):
+              for root, _, files in os.walk(att_dir):
+                  for fn in sorted(files):
+                      if fn.lower().endswith(".png"):
+                          shutil.copy2(os.path.join(root, fn), os.path.join(out_dir, fn))
           PY
 
             xcrun xcresulttool get test-results summary \
@@ -242,7 +255,8 @@ jobs:
           echo "Verified $APP_PATH ($PHOTO_COUNT photos, $CAT_COUNT category images, $SHOT_COUNT screenshots)"
 
           if [ "$SHOT_COUNT" -lt 8 ]; then
-            echo "::warning title=Fewer Screenshots Than Expected::Found $SHOT_COUNT PNG screenshot(s) in build-ios/screenshots"
+            echo "::error title=Missing Screenshots::Expected at least 8 PNG screenshots in build-ios/screenshots, found $SHOT_COUNT"
+            exit 1
           fi
 
           {
