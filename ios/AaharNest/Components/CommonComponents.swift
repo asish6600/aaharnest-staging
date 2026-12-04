@@ -126,6 +126,8 @@ struct AaharNestHeaderBar: View {
     var body: some View {
         HStack(spacing: 10) {
             AaharNestLogoMark(size: 40)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("AaharNest logo")
                 .accessibilityIdentifier("header_logo_mark")
 
             VStack(alignment: .leading, spacing: 1) {

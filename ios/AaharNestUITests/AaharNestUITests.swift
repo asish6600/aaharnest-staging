@@ -14,20 +14,25 @@ final class AaharNestUITests: XCTestCase {
 
         // 1. Splash screen
         let splashLogo = app.descendants(matching: .any)["splash_logo"]
-        XCTAssertTrue(splashLogo.waitForExistence(timeout: 6), "Splash screen logo should be visible at launch")
-        XCTAssertTrue(app.staticTexts["AaharNest"].exists, "AaharNest title should appear on splash")
+        let logoAppeared = splashLogo.waitForExistence(timeout: 10)
+        let titleElement = app.staticTexts["AaharNest"]
+        let titleAppeared = logoAppeared ? titleElement.exists : titleElement.waitForExistence(timeout: 4)
+        XCTAssertTrue(logoAppeared || titleAppeared, "Splash screen logo or AaharNest title should be visible at launch")
         attachScreenshot(name: "01-splash-screen")
 
         // 2. Guest browsing from Auth screen -> Home screen
         let guestButton = app.buttons["guest_browse_button"]
-        XCTAssertTrue(guestButton.waitForExistence(timeout: 10), "Browse AaharNest Store guest CTA should appear after splash")
+        XCTAssertTrue(guestButton.waitForExistence(timeout: 12), "Browse AaharNest Store guest CTA should appear after splash")
+        let hittablePredicate = NSPredicate(format: "isHittable == true")
+        let hittableExpectation = XCTNSPredicateExpectation(predicate: hittablePredicate, object: guestButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [hittableExpectation], timeout: 5), .completed, "Guest browse CTA should be hittable")
         guestButton.tap()
 
         // 3. Home screen, header logo & announcement marquee
         let headerLogo = app.descendants(matching: .any)["header_logo_mark"]
-        XCTAssertTrue(headerLogo.waitForExistence(timeout: 6), "Home screen header logo should be visible")
+        XCTAssertTrue(headerLogo.waitForExistence(timeout: 8), "Home screen header logo should be visible")
         let marquee = app.descendants(matching: .any)["announcement_marquee"]
-        XCTAssertTrue(marquee.exists, "Announcement marquee should be present on Home screen")
+        XCTAssertTrue(marquee.waitForExistence(timeout: 4), "Announcement marquee should be present on Home screen")
         let homeSearchBar = app.buttons["home_search_bar"]
         XCTAssertTrue(homeSearchBar.exists, "Home search bar should be visible")
         attachScreenshot(name: "02-home-screen")

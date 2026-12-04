@@ -6,6 +6,22 @@ struct SplashView: View {
     @State private var glowScale: CGFloat = 0.8
     @State private var glowOpacity: Double = 0.15
 
+    private var resolvedLogoScale: CGFloat {
+        AppConfig.isUITesting ? 1.0 : logoScale
+    }
+
+    private var resolvedLogoOpacity: Double {
+        AppConfig.isUITesting ? 1.0 : logoOpacity
+    }
+
+    private var resolvedGlowScale: CGFloat {
+        AppConfig.isUITesting ? 1.0 : glowScale
+    }
+
+    private var resolvedGlowOpacity: Double {
+        AppConfig.isUITesting ? 0.35 : glowOpacity
+    }
+
     var body: some View {
         ZStack {
             AaharNestColors.warmCream
@@ -25,13 +41,15 @@ struct SplashView: View {
                     )
                 )
                 .frame(width: 280, height: 280)
-                .scaleEffect(glowScale)
-                .opacity(glowOpacity)
+                .scaleEffect(resolvedGlowScale)
+                .opacity(resolvedGlowOpacity)
 
             VStack(spacing: 16) {
                 AaharNestLogoMark(size: 112)
-                    .scaleEffect(logoScale)
-                    .opacity(logoOpacity)
+                    .scaleEffect(resolvedLogoScale)
+                    .opacity(resolvedLogoOpacity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("AaharNest logo")
                     .accessibilityIdentifier("splash_logo")
 
                 VStack(spacing: 5) {
@@ -44,17 +62,11 @@ struct SplashView: View {
                         .font(AaharNestTypography.body(14, weight: .medium))
                         .foregroundColor(AaharNestColors.mutedSageText)
                 }
-                .opacity(logoOpacity)
+                .opacity(resolvedLogoOpacity)
             }
         }
         .onAppear {
-            if AppConfig.isUITesting {
-                logoScale = 1.0
-                logoOpacity = 1.0
-                glowScale = 1.0
-                glowOpacity = 0.35
-                return
-            }
+            guard !AppConfig.isUITesting else { return }
             withAnimation(.easeOut(duration: 0.75)) {
                 logoScale = 1.0
                 logoOpacity = 1.0
