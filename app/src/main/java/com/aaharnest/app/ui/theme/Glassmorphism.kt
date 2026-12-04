@@ -44,7 +44,7 @@ data class GlassTokens(
     val forestBorderStart: Color = Color(0x66E8B547),
     val forestBorderEnd: Color = Color(0x33FFFFFF),
     val goldBorderStart: Color = Color(0x99E8B547),
-    val goldBorderEnd: Color(0x55DDE8D5),
+    val goldBorderEnd: Color = Color(0x55DDE8D5),
     val shadowAmbient: Color = Color(0x1F073B29),
     val shadowSpot: Color = Color(0x28073B29),
     val darkOverlayFrost: Color = Color(0xB3052B1E)

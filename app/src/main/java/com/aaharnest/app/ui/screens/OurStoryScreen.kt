@@ -328,7 +328,7 @@ fun OurStoryScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             exploreSlugs.forEach { slug ->
-                                val cat = CatalogData.categoryBySlug(slug) ?: return@forEach
+                                val cat = CatalogData.categories.find { it.slug == slug } ?: return@forEach
                                 Surface(
                                     shape = RoundedCornerShape(99.dp),
                                     color = PureWhite,

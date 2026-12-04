@@ -24,7 +24,7 @@ class StoreCommerceRegressionTests {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = StoreRepository(context)
 
-        val nonCombos = CatalogData.products.filter { BoxDiscountEngine.isEligibleProduct(it) }.take(5)
+        val nonCombos = CatalogData.allProducts.filter { BoxDiscountEngine.isEligibleProduct(it) }.take(5)
         assertEquals(5, nonCombos.size)
 
         nonCombos.forEach { repo.addToCart(it, quantity = 1) }
