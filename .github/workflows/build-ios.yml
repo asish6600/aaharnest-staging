@@ -93,20 +93,38 @@ jobs:
             clean build-for-testing 2>&1 | tee build-ios/logs/xcodebuild-build.log
 
       - name: Boot simulator, install app, launch & capture splash screenshot
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           SIM_ID="${{ steps.sim.outputs.udid }}"
           APP_PATH="build-ios/DerivedData/Build/Products/Debug-iphonesimulator/AaharNest.app"
 
+          open -a Simulator --args -CurrentDeviceUDID "$SIM_ID" || true
           xcrun simctl boot "$SIM_ID" || true
-          xcrun simctl bootstatus "$SIM_ID" -b
+
+          python3 - <<PY
+          import subprocess, time
+          sim_id = "$SIM_ID"
+          try:
+              subprocess.run(["xcrun", "simctl", "bootstatus", sim_id, "-b"], timeout=120, check=False)
+          except subprocess.TimeoutExpired:
+              print("bootstatus timed out after 120s; continuing if device reports Booted")
+          for _ in range(15):
+              out = subprocess.check_output(["xcrun", "simctl", "list", "devices"], text=True)
+              if f"{sim_id}) (Booted)" in out:
+                  print("Simulator confirmed Booted.")
+                  break
+              time.sleep(2)
+          PY
+
           xcrun simctl install "$SIM_ID" "$APP_PATH"
           xcrun simctl launch "$SIM_ID" com.aaharnest.ios | tee build-ios/logs/simctl-launch.log
-          sleep 1
+          sleep 2
           xcrun simctl io "$SIM_ID" screenshot build-ios/screenshots/01-splash-simctl.png
           xcrun simctl terminate "$SIM_ID" com.aaharnest.ios || true
 
       - name: Run unit and UI tests on iOS Simulator
+        timeout-minutes: 12
         run: |
           set -o pipefail
           rm -rf build-ios/AaharNestTests.xcresult
