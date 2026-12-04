@@ -65,6 +65,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aaharnest.app.data.CatalogData
+import com.aaharnest.app.localization.LocalAppStrings
 import com.aaharnest.app.ui.components.AssetImage
 import com.aaharnest.app.ui.components.KonarkWheelArt
 import com.aaharnest.app.ui.theme.AmberGold
@@ -519,8 +520,9 @@ fun CategoriesScreen(
                                                     }
                                                 }
                                                 Column(modifier = Modifier.weight(1f)) {
+                                                    val strings = LocalAppStrings.current
                                                     Text(
-                                                        text = cat.name,
+                                                        text = strings.categoryTitle(cat.slug, cat.name),
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 13.sp,
                                                         lineHeight = 16.sp,
@@ -529,7 +531,7 @@ fun CategoriesScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = "$count ${if (count == 1) "Product" else "Products"}",
+                                                        text = "$count ${strings["common.products"]}",
                                                         fontSize = 11.sp,
                                                         color = MutedSageText
                                                     )

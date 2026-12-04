@@ -19,7 +19,10 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -92,6 +95,144 @@ data class ApiUserEnvelope(
     val message: String = ""
 )
 
+@Serializable
+data class ApiChatCustomerDto(
+    val name: String = "",
+    val email: String = "",
+    val phone: String = ""
+)
+
+@Serializable
+data class ApiChatStartRequest(
+    val name: String,
+    val email: String,
+    val phone: String,
+    val lang: String = "en",
+    val consent: Boolean = true
+)
+
+@Serializable
+data class ApiChatMessageRequest(
+    val text: String,
+    val lang: String? = null
+)
+
+@Serializable
+data class ApiChatTicketDto(
+    @SerialName("ticket_number") val ticketNumber: String = "",
+    val category: String = "",
+    val status: String = "",
+    val summary: String = "",
+    @SerialName("created_at") val createdAt: String = ""
+)
+
+@Serializable
+data class ApiChatOrderSummaryDto(
+    @SerialName("order_number") val orderNumber: String = "",
+    val status: String = "",
+    val eta: String = "",
+    @SerialName("grand_total") val grandTotal: Int = 0
+)
+
+@Serializable
+data class ApiChatRecommendedProductDto(
+    val slug: String = "",
+    val name: String = "",
+    @SerialName("pack_size") val packSize: String = "",
+    val price: Int? = null,
+    val mrp: Int? = null,
+    @SerialName("in_stock") val inStock: Boolean? = null,
+    val image: String = "",
+    val reason: String = ""
+)
+
+@Serializable
+data class ApiChatRecommendedRecipeDto(
+    val slug: String = "",
+    val title: String = "",
+    @SerialName("meal_category") val mealCategory: String = "",
+    val minutes: Int? = null,
+    val summary: String = ""
+)
+
+@Serializable
+data class ApiChatMessageDto(
+    val role: String = "assistant",
+    val text: String = "",
+    val at: String = "",
+    @SerialName("ticket_number") val ticketNumber: String? = null,
+    @SerialName("recommended_products") val recommendedProducts: List<ApiChatRecommendedProductDto> = emptyList(),
+    @SerialName("recommended_recipes") val recommendedRecipes: List<ApiChatRecommendedRecipeDto> = emptyList()
+)
+
+@Serializable
+data class ApiChatStartResponse(
+    @SerialName("chat_id") val chatId: String = "",
+    val customer: ApiChatCustomerDto = ApiChatCustomerDto(),
+    val lang: String = "en",
+    val messages: List<ApiChatMessageDto> = emptyList(),
+    val suggestions: List<String> = emptyList()
+)
+
+@Serializable
+data class ApiChatGetResponse(
+    @SerialName("chat_id") val chatId: String = "",
+    val customer: ApiChatCustomerDto = ApiChatCustomerDto(),
+    val lang: String = "en",
+    val messages: List<ApiChatMessageDto> = emptyList()
+)
+
+@Serializable
+data class ApiChatMessageResponse(
+    val reply: String = "",
+    val intent: String = "GENERAL",
+    val lang: String = "en",
+    val ticket: ApiChatTicketDto? = null,
+    val orders: List<ApiChatOrderSummaryDto> = emptyList(),
+    @SerialName("recommended_products") val recommendedProducts: List<ApiChatRecommendedProductDto> = emptyList(),
+    @SerialName("recommended_recipes") val recommendedRecipes: List<ApiChatRecommendedRecipeDto> = emptyList()
+)
+
+@Serializable
+data class ApiTicketLookupResponse(
+    val ticket: ApiChatTicketDto? = null
+)
+
+@Serializable
+data class ApiFarmerDto(
+    val id: String = "",
+    val name: String = "",
+    val region: String = "",
+    val district: String = "",
+    val crop: String = "",
+    val story: String = "",
+    val image: String = "",
+    val grows: String = "",
+    @SerialName("how_we_work") val howWeWork: String = "",
+    val demo: Boolean = false
+)
+
+@Serializable
+data class ApiFarmersResponse(
+    val farmers: List<ApiFarmerDto> = emptyList()
+)
+
+@Serializable
+data class ApiDeviceTokenRequest(
+    val token: String,
+    val platform: String = "android",
+    val language: String = "en",
+    @SerialName("allow_offers") val allowOffers: Boolean = true,
+    @SerialName("allow_orders") val allowOrders: Boolean = true,
+    @SerialName("allow_new_products") val allowNewProducts: Boolean = true,
+    @SerialName("guest_id") val guestId: String = ""
+)
+
+@Serializable
+data class ApiDeviceTokenDeleteRequest(
+    val token: String
+)
+
 /**
  * Retrofit contract matching the live AaharNest FastAPI OpenAPI 3.1.0 specification.
  * Authentication uses HttpOnly session cookies plus double-submit CSRF protection
@@ -131,6 +272,36 @@ interface AaharNestApiService {
 
     @POST("api/auth/password/reset")
     suspend fun resetPassword(@Body body: ApiPasswordResetRequest): retrofit2.Response<ApiBasicResponse>
+
+    // Nesti AI assistant (matching backend/support_bot.py)
+    @POST("api/support/chat/start")
+    suspend fun startSupportChat(@Body body: ApiChatStartRequest): retrofit2.Response<ApiChatStartResponse>
+
+    @GET("api/support/chat/{chatId}")
+    suspend fun getSupportChat(@Path("chatId") chatId: String): retrofit2.Response<ApiChatGetResponse>
+
+    @POST("api/support/chat/{chatId}/message")
+    suspend fun sendSupportChatMessage(
+        @Path("chatId") chatId: String,
+        @Body body: ApiChatMessageRequest
+    ): retrofit2.Response<ApiChatMessageResponse>
+
+    @GET("api/support/tickets/{ticketNumber}")
+    suspend fun lookupSupportTicket(
+        @Path("ticketNumber") ticketNumber: String,
+        @Query("chat_id") chatId: String
+    ): retrofit2.Response<ApiTicketLookupResponse>
+
+    // Farmer stories & heritage (matching backend/routes.py)
+    @GET("api/farmers")
+    suspend fun listFarmers(): retrofit2.Response<ApiFarmersResponse>
+
+    // Push notifications device token lifecycle (requires Firebase + backend PR)
+    @POST("api/notifications/device-token")
+    suspend fun registerDeviceToken(@Body body: ApiDeviceTokenRequest): retrofit2.Response<ApiBasicResponse>
+
+    @HTTP(method = "DELETE", path = "api/notifications/device-token", hasBody = true)
+    suspend fun unregisterDeviceToken(@Body body: ApiDeviceTokenDeleteRequest): retrofit2.Response<ApiBasicResponse>
 }
 
 class AaharNestApiClient private constructor(context: Context) {

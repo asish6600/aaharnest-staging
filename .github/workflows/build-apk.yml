@@ -61,11 +61,13 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK with Gradle
+      - name: Run Android Unit Tests and Build Debug APK with Gradle
         run: |
           set -o pipefail
           mkdir -p build-logs
-          ./gradlew assembleDebug --stacktrace --console=plain 2>&1 | tee build-logs/gradle-assembleDebug.log
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace --console=plain 2>&1 | tee build-logs/gradle-assembleDebug.log
+          echo "=== Unit Test XML Summary ==="
+          grep -h "<testsuite " app/build/test-results/testDebugUnitTest/TEST-*.xml || true
 
       - name: Verify APK output and publish build summary
         run: |
@@ -124,5 +126,6 @@ jobs:
           path: |
             build-logs/gradle-assembleDebug.log
             app/build/reports/
+            app/build/test-results/
           if-no-files-found: ignore
           retention-days: 14

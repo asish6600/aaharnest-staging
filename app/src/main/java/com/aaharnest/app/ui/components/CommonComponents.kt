@@ -83,6 +83,7 @@ import coil.compose.AsyncImage
 import com.aaharnest.app.data.CatalogData
 import com.aaharnest.app.data.Product
 import com.aaharnest.app.data.formatInr
+import com.aaharnest.app.localization.LocalAppStrings
 import com.aaharnest.app.ui.theme.AmberGold
 import com.aaharnest.app.ui.theme.CharcoalText
 import com.aaharnest.app.ui.theme.DeepAmber
@@ -163,9 +164,12 @@ fun AaharNestWordmark(
  */
 @Composable
 fun TopAnnouncementMarquee(
-    text: String = "🇮🇳 Made in India   •   Support Local Farmers   •   Free Shipping over ₹499   •   Today’s Deals   •   100% Pure & Genuine   •   ",
+    text: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
+    val resolvedText = text
+        ?: "🇮🇳 ${strings["util.madeInIndia"]}   •   ${strings["util.supportLocal"]}   •   ${strings["util.freeShipping"]}   •   ${strings["nav.deals"]}   •   ${strings["common.pureGenuine"]}   •   "
     val infiniteTransition = rememberInfiniteTransition(label = "announcement_marquee")
     val progress by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -190,7 +194,7 @@ fun TopAnnouncementMarquee(
             content = {
                 repeat(3) {
                     Text(
-                        text = text,
+                        text = resolvedText,
                         color = PureWhite,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -257,9 +261,10 @@ fun AaharNestTopBar(
                 ) {
                     AaharNestLogoMark(size = 38.dp)
                     Column {
+                        val strings = LocalAppStrings.current
                         AaharNestWordmark(fontSizeSp = 21f)
                         Text(
-                            text = "Wholesome Food for a Healthier You",
+                            text = strings["header.tagline"],
                             fontSize = 11.sp,
                             color = MutedSageText,
                             fontWeight = FontWeight.Medium,

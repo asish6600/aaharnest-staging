@@ -1,9 +1,15 @@
 package com.aaharnest.app.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +31,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Agriculture
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -48,6 +58,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,12 +71,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aaharnest.app.data.Address
 import com.aaharnest.app.data.FaqItem
+import com.aaharnest.app.data.NotificationPreferences
 import com.aaharnest.app.data.Order
 import com.aaharnest.app.data.OrderStatus
 import com.aaharnest.app.data.PaymentMethod
@@ -72,11 +86,16 @@ import com.aaharnest.app.data.PersistedStoreState
 import com.aaharnest.app.data.UserProfile
 import com.aaharnest.app.data.UserRole
 import com.aaharnest.app.data.formatInr
+import com.aaharnest.app.localization.AppLanguage
+import com.aaharnest.app.localization.LocalAppStrings
+import com.aaharnest.app.notifications.AaharNestPushManager
 import com.aaharnest.app.ui.components.AaharNestLogoMark
 import com.aaharnest.app.ui.theme.CharcoalText
 import com.aaharnest.app.ui.theme.DangerRed
 import com.aaharnest.app.ui.theme.DangerSurface
 import com.aaharnest.app.ui.theme.DeepForest
+import com.aaharnest.app.ui.theme.GlassSurface
+import com.aaharnest.app.ui.theme.GlassVariant
 import com.aaharnest.app.ui.theme.HarvestGold
 import com.aaharnest.app.ui.theme.MutedSageText
 import com.aaharnest.app.ui.theme.PlayfairDisplay
@@ -88,7 +107,7 @@ import com.aaharnest.app.ui.theme.WarmBorder
 import com.aaharnest.app.ui.theme.WarmCream
 
 enum class AccountSubSection {
-    DASHBOARD, ORDERS, ADDRESSES, SETTINGS, SUPPORT
+    DASHBOARD, ORDERS, ADDRESSES, NOTIFICATIONS, SETTINGS, SUPPORT
 }
 
 private val aaharNestSupportFaqs = listOf(
@@ -125,14 +144,41 @@ fun AccountScreen(
     onOpenAuth: () -> Unit,
     onOpenBuildBox: () -> Unit,
     onOpenWishlist: () -> Unit,
+    onSelectLanguage: (String) -> Unit = {},
+    onUpdateNotifications: (NotificationPreferences) -> Unit = {},
+    onRequestPushRegistration: () -> Unit = {},
+    onOpenOurStory: () -> Unit = {},
+    onOpenFarmerStories: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val activeLang = AppLanguage.fromCode(storeState.languageCode)
     var subSection by remember(initialSubSection) { mutableStateOf(initialSubSection) }
     var showEditProfile by remember { mutableStateOf(false) }
     var showAddAddress by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     var orderToCancel by remember { mutableStateOf<Order?>(null) }
     var orderFilter by remember { mutableStateOf("All") }
     var faqQuery by remember { mutableStateOf("") }
+    var hasNotifPermission by remember {
+        mutableStateOf(AaharNestPushManager.hasNotificationPermission(context))
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+        onUpdateNotifications(
+            storeState.notificationPreferences.copy(
+                masterEnabled = granted,
+                permissionPrompted = true
+            )
+        )
+        if (granted) {
+            onRequestPushRegistration()
+        }
+    }
 
     BackHandler(enabled = subSection != AccountSubSection.DASHBOARD) {
         subSection = AccountSubSection.DASHBOARD
@@ -146,17 +192,17 @@ fun AccountScreen(
             .fillMaxSize()
             .background(WarmCream)
             .testTag("account_screen"),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (subSection == AccountSubSection.DASHBOARD) {
             // Customer Profile Card with Exact Original AaharNest Logo
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = PureWhite),
-                    border = BorderStroke(1.dp, WarmBorder),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                GlassSurface(
+                    variant = GlassVariant.Light,
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 4.dp,
+                    enableFrostLayer = true
                 ) {
                     Column(
                         modifier = Modifier
@@ -350,6 +396,42 @@ fun AccountScreen(
                         )
                         HorizontalDivider(color = WarmBorder)
                         AccountMenuRow(
+                            icon = Icons.Filled.Language,
+                            title = strings["account.language"],
+                            subtitle = "${activeLang.nativeLabel} (${activeLang.englishName})",
+                            onClick = { showLanguageDialog = true },
+                            tag = "account_menu_language"
+                        )
+                        HorizontalDivider(color = WarmBorder)
+                        AccountMenuRow(
+                            icon = Icons.Filled.Notifications,
+                            title = strings["notif.title"],
+                            subtitle = if (storeState.notificationPreferences.masterEnabled) {
+                                strings["notif.offersToggle"]
+                            } else {
+                                "Muted"
+                            },
+                            onClick = { subSection = AccountSubSection.NOTIFICATIONS },
+                            tag = "account_menu_notifications"
+                        )
+                        HorizontalDivider(color = WarmBorder)
+                        AccountMenuRow(
+                            icon = Icons.Filled.AutoStories,
+                            title = "${strings["story.navTitle"]} — ${strings["story.headline"]}",
+                            subtitle = strings["story.tagline"],
+                            onClick = onOpenOurStory,
+                            tag = "account_menu_our_story"
+                        )
+                        HorizontalDivider(color = WarmBorder)
+                        AccountMenuRow(
+                            icon = Icons.Filled.Agriculture,
+                            title = strings["farmers.navTitle"],
+                            subtitle = strings["home.odishaEyebrow"],
+                            onClick = onOpenFarmerStories,
+                            tag = "account_menu_farmer_stories"
+                        )
+                        HorizontalDivider(color = WarmBorder)
+                        AccountMenuRow(
                             icon = Icons.Filled.Settings,
                             title = "Account Settings",
                             subtitle = if (session.isSignedIn) "Connected: ${session.email}" else "Backend sync & sign-in",
@@ -382,11 +464,12 @@ fun AccountScreen(
                     }
                     Text(
                         text = when (subSection) {
-                            AccountSubSection.ORDERS -> "Track Orders & History"
-                            AccountSubSection.ADDRESSES -> "Saved Addresses"
+                            AccountSubSection.ORDERS -> strings["account.orders"]
+                            AccountSubSection.ADDRESSES -> strings["account.addresses"]
+                            AccountSubSection.NOTIFICATIONS -> strings["notif.title"]
                             AccountSubSection.SETTINGS -> "Account Settings"
                             AccountSubSection.SUPPORT -> "Support & FAQs"
-                            else -> "Account"
+                            else -> strings["account.myAccount"]
                         },
                         fontFamily = PlayfairDisplay,
                         fontWeight = FontWeight.Bold,
@@ -529,6 +612,118 @@ fun AccountScreen(
                     }
                 }
 
+                AccountSubSection.NOTIFICATIONS -> {
+                    item {
+                        val prefs = storeState.notificationPreferences
+                        val firebaseReady = AaharNestPushManager.isFirebaseConfigured(context)
+                        GlassSurface(
+                            variant = GlassVariant.Light,
+                            shape = RoundedCornerShape(18.dp),
+                            enableFrostLayer = true,
+                            contentPadding = PaddingValues(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                                    Surface(
+                                        color = SageSurface,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, SoftSage),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(12.dp)
+                                        ) {
+                                            Text(
+                                                text = strings["notif.permissionTitle"],
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                color = DeepForest
+                                            )
+                                            Text(
+                                                text = strings["notif.permissionBody"],
+                                                fontSize = 12.sp,
+                                                color = CharcoalText
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = DeepForest, contentColor = PureWhite),
+                                                modifier = Modifier.testTag("notif_request_permission_btn")
+                                            ) {
+                                                Text(strings["notif.allow"], fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                NotificationPreferenceToggleRow(
+                                    label = strings["notif.allToggle"],
+                                    checked = prefs.masterEnabled,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateNotifications(prefs.copy(masterEnabled = enabled))
+                                    }
+                                )
+                                HorizontalDivider(color = WarmBorder)
+                                NotificationPreferenceToggleRow(
+                                    label = strings["notif.offersToggle"],
+                                    checked = prefs.offersEnabled && prefs.masterEnabled,
+                                    enabled = prefs.masterEnabled,
+                                    onCheckedChange = { onUpdateNotifications(prefs.copy(offersEnabled = it)) }
+                                )
+                                NotificationPreferenceToggleRow(
+                                    label = strings["notif.ordersToggle"],
+                                    checked = prefs.ordersEnabled && prefs.masterEnabled,
+                                    enabled = prefs.masterEnabled,
+                                    onCheckedChange = { onUpdateNotifications(prefs.copy(ordersEnabled = it)) }
+                                )
+                                NotificationPreferenceToggleRow(
+                                    label = strings["notif.newProductsToggle"],
+                                    checked = prefs.newProductsEnabled && prefs.masterEnabled,
+                                    enabled = prefs.masterEnabled,
+                                    onCheckedChange = { onUpdateNotifications(prefs.copy(newProductsEnabled = it)) }
+                                )
+
+                                HorizontalDivider(color = WarmBorder)
+
+                                Surface(
+                                    color = if (firebaseReady) SageSurface else WarmCream,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, WarmBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(12.dp)
+                                    ) {
+                                        Text(
+                                            text = if (firebaseReady) {
+                                                "Firebase Messaging Active (${if (storeState.fcmTokenRegistered) "Device synced" else "Token pending"})"
+                                            } else {
+                                                strings["notif.statusUnconfigured"]
+                                            },
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                            color = if (firebaseReady) DeepForest else MutedSageText
+                                        )
+                                        if (firebaseReady) {
+                                            TextButton(
+                                                onClick = onRequestPushRegistration,
+                                                contentPadding = PaddingValues(0.dp)
+                                            ) {
+                                                Text("Sync Device Token Now", fontWeight = FontWeight.Bold, color = DeepForest)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 AccountSubSection.SETTINGS -> {
                     item {
                         BackendConnectionCard(
@@ -630,6 +825,17 @@ fun AccountScreen(
             onSave = {
                 onSaveAddress(it)
                 showAddAddress = false
+            }
+        )
+    }
+
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            selectedCode = storeState.languageCode,
+            onDismiss = { showLanguageDialog = false },
+            onSelect = { code ->
+                onSelectLanguage(code)
+                showLanguageDialog = false
             }
         )
     }
@@ -1005,7 +1211,10 @@ private fun EditProfileDialog(
         containerColor = PureWhite,
         title = { Text("Personal Information", fontFamily = PlayfairDisplay, fontWeight = FontWeight.Bold, color = CharcoalText) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true)
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true)
                 OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("Mobile") }, singleLine = true)
@@ -1031,6 +1240,116 @@ private fun EditProfileDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = MutedSageText) }
+        }
+    )
+}
+
+@Composable
+private fun NotificationPreferenceToggleRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) CharcoalText else MutedSageText,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = PureWhite,
+                checkedTrackColor = DeepForest
+            )
+        )
+    }
+}
+
+@Composable
+private fun LanguagePickerDialog(
+    selectedCode: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PureWhite,
+        title = {
+            Text(
+                text = strings["onboarding.chooseLangTitle"],
+                fontFamily = PlayfairDisplay,
+                fontWeight = FontWeight.Bold,
+                color = DeepForest
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = strings["onboarding.chooseLangSub"],
+                    fontSize = 12.5.sp,
+                    color = MutedSageText
+                )
+                AppLanguage.entries.forEach { lang ->
+                    val isSelected = lang.code == AppLanguage.normalizeCode(selectedCode)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) SageSurface else WarmCream,
+                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) DeepForest else WarmBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelect(lang.code) }
+                            .testTag("lang_option_${lang.code}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Column {
+                                Text(
+                                    text = lang.nativeLabel,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = DeepForest
+                                )
+                                Text(
+                                    text = lang.englishName,
+                                    fontSize = 11.5.sp,
+                                    color = MutedSageText
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = DeepForest,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings["ai.cancel"], color = DeepForest, fontWeight = FontWeight.Bold)
+            }
         }
     )
 }

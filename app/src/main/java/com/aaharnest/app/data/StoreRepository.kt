@@ -5,11 +5,21 @@ import com.aaharnest.app.BuildConfig
 import com.aaharnest.app.data.remote.AaharNestApiClient
 import com.aaharnest.app.data.remote.AaharNestApiService
 import com.aaharnest.app.data.remote.ApiAuthCheckResponse
+import com.aaharnest.app.data.remote.ApiChatGetResponse
+import com.aaharnest.app.data.remote.ApiChatMessageRequest
+import com.aaharnest.app.data.remote.ApiChatMessageResponse
+import com.aaharnest.app.data.remote.ApiChatStartRequest
+import com.aaharnest.app.data.remote.ApiChatStartResponse
+import com.aaharnest.app.data.remote.ApiDeviceTokenDeleteRequest
+import com.aaharnest.app.data.remote.ApiDeviceTokenRequest
 import com.aaharnest.app.data.remote.ApiEmailRequest
+import com.aaharnest.app.data.remote.ApiFarmerDto
 import com.aaharnest.app.data.remote.ApiLoginRequest
 import com.aaharnest.app.data.remote.ApiOtpVerifyRequest
 import com.aaharnest.app.data.remote.ApiPasswordResetRequest
+import com.aaharnest.app.data.remote.ApiTicketLookupResponse
 import com.aaharnest.app.data.remote.ApiUserDto
+import com.aaharnest.app.localization.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -610,8 +620,205 @@ class StoreRepository(context: Context) {
         return Result.success(updatedOrder)
     }
 
+    fun setLanguage(code: String, markSelectedOnLaunch: Boolean = true) {
+        val normalized = AppLanguage.normalizeCode(code)
+        mutate { s ->
+            s.copy(
+                languageCode = normalized,
+                languageSelectedOnLaunch = s.languageSelectedOnLaunch || markSelectedOnLaunch
+            )
+        }
+    }
+
+    fun markLanguageOnboardingDone() {
+        mutate { s -> s.copy(languageSelectedOnLaunch = true) }
+    }
+
+    fun updateNotificationPreferences(preferences: NotificationPreferences) {
+        mutate { s -> s.copy(notificationPreferences = preferences) }
+    }
+
+    fun updateFcmToken(token: String) {
+        val cleaned = token.trim()
+        mutate { s ->
+            s.copy(
+                fcmToken = cleaned,
+                fcmTokenRegistered = if (cleaned == s.fcmToken) s.fcmTokenRegistered else false
+            )
+        }
+    }
+
+    fun clearFcmTokenLocal() {
+        mutate { s -> s.copy(fcmToken = "", fcmTokenRegistered = false) }
+    }
+
+    fun guestDeviceId(): String {
+        val existing = prefs.getString(KEY_GUEST_DEVICE_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_GUEST_DEVICE_ID, created).apply()
+        return created
+    }
+
+    suspend fun syncFcmTokenWithBackend(token: String? = null): Result<Boolean> = withContext(Dispatchers.IO) {
+        val current = _state.value
+        val activeToken = (token ?: current.fcmToken).trim()
+        if (activeToken.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("No FCM device token available yet."))
+        }
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        val notif = current.notificationPreferences
+        runCatching {
+            val response = if (!notif.masterEnabled) {
+                service.unregisterDeviceToken(ApiDeviceTokenDeleteRequest(token = activeToken))
+            } else {
+                service.registerDeviceToken(
+                    ApiDeviceTokenRequest(
+                        token = activeToken,
+                        platform = "android",
+                        language = current.languageCode,
+                        allowOffers = notif.offersEnabled,
+                        allowOrders = notif.ordersEnabled,
+                        allowNewProducts = notif.newProductsEnabled,
+                        guestId = guestDeviceId()
+                    )
+                )
+            }
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to update push notification registration."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            mutate { s -> s.copy(fcmToken = activeToken, fcmTokenRegistered = notif.masterEnabled) }
+            notif.masterEnabled
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun startSupportChat(
+        name: String,
+        email: String,
+        phone: String,
+        lang: String,
+        consent: Boolean = true
+    ): Result<ApiChatStartResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.startSupportChat(
+                ApiChatStartRequest(
+                    name = name.trim(),
+                    email = email.trim().lowercase(Locale.ROOT),
+                    phone = phone.trim(),
+                    lang = AppLanguage.normalizeCode(lang),
+                    consent = consent
+                )
+            )
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to start support chat."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body() ?: throw IllegalStateException("Empty chat session response.")
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun getSupportChat(chatId: String): Result<ApiChatGetResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.getSupportChat(chatId)
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to restore support chat."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body() ?: throw IllegalStateException("Chat transcript unavailable.")
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun sendSupportChatMessage(
+        chatId: String,
+        text: String,
+        lang: String
+    ): Result<ApiChatMessageResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.sendSupportChatMessage(
+                chatId = chatId,
+                body = ApiChatMessageRequest(
+                    text = text.trim(),
+                    lang = AppLanguage.normalizeCode(lang)
+                )
+            )
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to deliver your message to Nesti."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body() ?: throw IllegalStateException("Empty reply from Nesti.")
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun lookupSupportTicket(
+        ticketNumber: String,
+        chatId: String
+    ): Result<ApiTicketLookupResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.lookupSupportTicket(ticketNumber.trim(), chatId)
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Ticket not found for this chat."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body() ?: throw IllegalStateException("Empty ticket status response.")
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
+    suspend fun fetchFarmers(): Result<List<ApiFarmerDto>> = withContext(Dispatchers.IO) {
+        val baseUrl = resolvedBackendBaseUrl()
+        val service = apiClient.create(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Backend server URL is invalid."))
+        runCatching {
+            val response = service.listFarmers()
+            if (!response.isSuccessful) {
+                val errMsg = AaharNestApiClient.parseErrorMessage(
+                    response.errorBody()?.string(),
+                    response.code(),
+                    "Unable to load verified farmer profiles."
+                )
+                throw IllegalStateException(errMsg)
+            }
+            response.body()?.farmers ?: emptyList()
+        }.recoverCatching { throw friendlyException(it) }
+    }
+
     companion object {
         private const val PREFS_NAME = "aaharnest_store_prefs"
         private const val KEY_STATE = "persisted_store_state_v1"
+        private const val KEY_GUEST_DEVICE_ID = "aaharnest_guest_device_id_v1"
     }
 }

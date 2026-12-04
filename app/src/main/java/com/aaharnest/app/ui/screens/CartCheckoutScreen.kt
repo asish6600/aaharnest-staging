@@ -74,11 +74,13 @@ import com.aaharnest.app.data.Order
 import com.aaharnest.app.data.PaymentMethod
 import com.aaharnest.app.data.PersistedStoreState
 import com.aaharnest.app.data.formatInr
+import com.aaharnest.app.localization.LocalAppStrings
 import com.aaharnest.app.ui.components.AssetImage
 import com.aaharnest.app.ui.components.FreeShippingProgress
 import com.aaharnest.app.ui.theme.CharcoalText
 import com.aaharnest.app.ui.theme.DangerRed
 import com.aaharnest.app.ui.theme.DeepForest
+import com.aaharnest.app.ui.theme.GlassFloatingBar
 import com.aaharnest.app.ui.theme.HarvestGold
 import com.aaharnest.app.ui.theme.MutedSageText
 import com.aaharnest.app.ui.theme.PlayfairDisplay
@@ -94,6 +96,7 @@ import java.util.UUID
 @Composable
 fun CartCheckoutScreen(
     storeState: PersistedStoreState,
+    showBackButton: Boolean = true,
     onBack: () -> Unit,
     onExploreShop: () -> Unit,
     onOpenBuildBox: () -> Unit,
@@ -103,6 +106,7 @@ fun CartCheckoutScreen(
     onPlaceOrder: (Address, PaymentMethod, Boolean, String) -> Order?,
     onViewOrders: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var inCheckoutStep by remember { mutableStateOf(false) }
     var placedOrder by remember { mutableStateOf<Order?>(null) }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.COD) }
@@ -225,15 +229,17 @@ fun CartCheckoutScreen(
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = PureWhite),
                 navigationIcon = {
-                    IconButton(onClick = {
-                        if (inCheckoutStep) inCheckoutStep = false else onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = DeepForest)
+                    if (showBackButton || inCheckoutStep) {
+                        IconButton(onClick = {
+                            if (inCheckoutStep) inCheckoutStep = false else onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = DeepForest)
+                        }
                     }
                 },
                 title = {
                     Text(
-                        text = if (inCheckoutStep) "Checkout" else "Shopping Cart",
+                        text = if (inCheckoutStep) strings["cart.checkout"] else strings["cart.title"],
                         fontFamily = PlayfairDisplay,
                         fontWeight = FontWeight.Bold,
                         fontSize = 21.sp,
@@ -244,65 +250,72 @@ fun CartCheckoutScreen(
         },
         bottomBar = {
             if (storeState.cart.isNotEmpty()) {
-                Surface(
-                    color = PureWhite,
-                    shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, WarmBorder)
+                val navClearance = if (showBackButton) 0.dp else 80.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = navClearance)
                 ) {
-                    Row(
+                    GlassFloatingBar(
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text("Grand Total", fontSize = 11.5.sp, color = MutedSageText)
-                            Text(
-                                text = formatInr(grandTotal),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 20.sp,
-                                color = DeepForest
-                            )
-                        }
-                        if (!inCheckoutStep) {
-                            Button(
-                                onClick = { inCheckoutStep = true },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = DeepForest),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("cart_proceed_checkout")
-                            ) {
-                                Text("Proceed to Checkout", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    val addr = selectedAddress ?: return@Button
-                                    if (paymentMethod == PaymentMethod.COD) {
-                                        val created = onPlaceOrder(addr, PaymentMethod.COD, false, "")
-                                        if (created != null) placedOrder = created
-                                    } else {
-                                        showRazorpayTestDialog = true
-                                    }
-                                },
-                                enabled = selectedAddress != null,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (paymentMethod == PaymentMethod.COD) DeepForest else HarvestGold,
-                                    contentColor = if (paymentMethod == PaymentMethod.COD) PureWhite else DeepForest
-                                ),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("checkout_place_order")
-                            ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(strings["cart.total"], fontSize = 11.5.sp, color = MutedSageText)
                                 Text(
-                                    text = if (paymentMethod == PaymentMethod.COD) "Place Order (COD)" else "Pay via UPI (Test)",
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                    text = formatInr(grandTotal),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 20.sp,
+                                    color = DeepForest
                                 )
+                            }
+                            if (!inCheckoutStep) {
+                                Button(
+                                    onClick = { inCheckoutStep = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = DeepForest),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("cart_proceed_checkout")
+                                ) {
+                                    Text(strings["cart.checkout"], fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        val addr = selectedAddress ?: return@Button
+                                        if (paymentMethod == PaymentMethod.COD) {
+                                            val created = onPlaceOrder(addr, PaymentMethod.COD, false, "")
+                                            if (created != null) placedOrder = created
+                                        } else {
+                                            showRazorpayTestDialog = true
+                                        }
+                                    },
+                                    enabled = selectedAddress != null,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (paymentMethod == PaymentMethod.COD) DeepForest else HarvestGold,
+                                        contentColor = if (paymentMethod == PaymentMethod.COD) PureWhite else DeepForest
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("checkout_place_order")
+                                ) {
+                                    Text(
+                                        text = if (paymentMethod == PaymentMethod.COD) "Place Order (COD)" else "Pay via UPI (Test)",
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }

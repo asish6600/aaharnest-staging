@@ -58,11 +58,15 @@ import com.aaharnest.app.data.Category
 import com.aaharnest.app.data.PersistedStoreState
 import com.aaharnest.app.data.Product
 import com.aaharnest.app.data.formatInr
+import com.aaharnest.app.localization.AppLanguage
+import com.aaharnest.app.localization.LocalAppStrings
 import com.aaharnest.app.ui.components.AssetImage
 import com.aaharnest.app.ui.components.ProductCard
 import com.aaharnest.app.ui.components.SectionHeader
 import com.aaharnest.app.ui.theme.CharcoalText
 import com.aaharnest.app.ui.theme.DeepForest
+import com.aaharnest.app.ui.theme.GlassSurface
+import com.aaharnest.app.ui.theme.GlassVariant
 import com.aaharnest.app.ui.theme.HarvestGold
 import com.aaharnest.app.ui.theme.MutedSageText
 import com.aaharnest.app.ui.theme.PlayfairDisplay
@@ -72,6 +76,8 @@ import com.aaharnest.app.ui.theme.SageSurface
 import com.aaharnest.app.ui.theme.SoftSage
 import com.aaharnest.app.ui.theme.WarmBorder
 import com.aaharnest.app.ui.theme.WarmCream
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Language
 import kotlinx.coroutines.delay
 
 private data class HeroSlideSpec(
@@ -93,8 +99,14 @@ fun HomeScreen(
     onAddToCart: (Product) -> Unit,
     onDecrementCart: (Product) -> Unit,
     onToggleWishlist: (Product) -> Unit,
+    onOpenOurStory: () -> Unit = {},
+    onOpenFarmerStories: () -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
+    onSelectLanguage: (String) -> Unit = {},
+    onDismissLanguageOnboarding: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val allCategories = remember { CatalogData.categories }
     val todaysDeals = remember { CatalogData.todaysDeals() }
     val comboPacks = remember { CatalogData.combos }
@@ -155,22 +167,103 @@ fun HomeScreen(
             .fillMaxSize()
             .background(WarmCream)
             .testTag("home_screen"),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Search Bar matching the web header search placeholder
+        if (!storeState.languageSelectedOnLaunch) {
+            item {
+                GlassSurface(
+                    variant = GlassVariant.GoldTint,
+                    shape = RoundedCornerShape(18.dp),
+                    enableFrostLayer = true,
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("home_language_onboarding_banner")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Language,
+                                    contentDescription = null,
+                                    tint = DeepForest,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = strings["onboarding.chooseLangTitle"],
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = DeepForest
+                                )
+                            }
+                            Surface(
+                                color = PureWhite.copy(alpha = 0.7f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onDismissLanguageOnboarding)
+                                    .testTag("dismiss_lang_onboarding")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = strings["ai.cancel"],
+                                        tint = DeepForest,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(AppLanguage.entries) { lang ->
+                                val selected = lang.code == AppLanguage.normalizeCode(storeState.languageCode)
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = if (selected) DeepForest else PureWhite,
+                                    border = BorderStroke(1.dp, if (selected) DeepForest else WarmBorder),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .clickable { onSelectLanguage(lang.code) }
+                                        .testTag("onboarding_lang_${lang.code}")
+                                ) {
+                                    Text(
+                                        text = lang.nativeLabel,
+                                        color = if (selected) PureWhite else DeepForest,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Glassmorphic Search Bar matching web header search placeholder
         item {
-            Surface(
+            GlassSurface(
+                variant = GlassVariant.Light,
                 shape = RoundedCornerShape(99.dp),
-                color = PureWhite,
-                border = BorderStroke(1.dp, WarmBorder),
-                shadowElevation = 1.dp,
+                elevation = 4.dp,
+                enableFrostLayer = true,
+                onClick = onOpenSearch,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(50.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .clickable(onClick = onOpenSearch)
                     .testTag("home_search_bar")
             ) {
                 Row(
@@ -182,12 +275,12 @@ fun HomeScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Search,
-                        contentDescription = null,
+                        contentDescription = strings["header.search"],
                         tint = MutedSageText,
                         modifier = Modifier.size(19.dp)
                     )
                     Text(
-                        text = "Search for millets, flours, spices, oils, snacks and more…",
+                        text = strings["header.searchPlaceholder"],
                         fontSize = 13.sp,
                         color = MutedSageText,
                         maxLines = 1,
@@ -199,7 +292,7 @@ fun HomeScreen(
                         shape = RoundedCornerShape(99.dp)
                     ) {
                         Text(
-                            text = "Search",
+                            text = strings["header.search"],
                             color = PureWhite,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -214,9 +307,9 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
-                    title = "Shop by Category",
-                    subtitle = "Explore all pantry categories",
-                    actionLabel = "View all",
+                    title = strings["home.shopByCategory"],
+                    subtitle = strings["home.pantry"],
+                    actionLabel = strings["common.viewAll"],
                     onActionClick = { onOpenShop(null, false) }
                 )
                 LazyRow(
@@ -363,14 +456,14 @@ fun HomeScreen(
             }
         }
 
-        // 4. Today's Deals Section (Amber Gold pulse ONLY on deal price + mirror shine on Add to Cart)
+        // 4. Today's Deals Section
         if (todaysDeals.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(
-                        title = "Today's Deals",
-                        subtitle = "Flash prices hand-picked by our team. Deal prices reset at midnight.",
-                        actionLabel = "See all deals",
+                        title = strings["nav.deals"],
+                        subtitle = strings["home.dealsSub"],
+                        actionLabel = strings["home.seeAllDeals"],
                         onActionClick = { onOpenShop(null, true) }
                     )
                     LazyRow(
@@ -623,12 +716,126 @@ fun HomeScreen(
             }
         }
 
-        // 10. Trust Bar matching the web app
+        // 10. Kataka to California Story + Farmer Stories Glass Cards
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = PureWhite),
-                border = BorderStroke(1.dp, WarmBorder),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) {
+                GlassSurface(
+                    variant = GlassVariant.Forest,
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 6.dp,
+                    enableFrostLayer = true,
+                    contentPadding = PaddingValues(18.dp),
+                    onClick = onOpenOurStory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_our_story_card")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = strings["story.headline"],
+                                color = HarvestGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp
+                            )
+                            Text(
+                                text = strings["story.tagline"],
+                                fontFamily = PlayfairDisplay,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = PureWhite
+                            )
+                            Text(
+                                text = strings["story.openAction"],
+                                color = SoftSage,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = HarvestGold
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    GlassSurface(
+                        variant = GlassVariant.GoldTint,
+                        shape = RoundedCornerShape(16.dp),
+                        enableFrostLayer = true,
+                        contentPadding = PaddingValues(14.dp),
+                        onClick = onOpenFarmerStories,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_farmer_stories_card")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = strings["farmers.navTitle"],
+                                fontFamily = PlayfairDisplay,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = DeepForest
+                            )
+                            Text(
+                                text = strings["home.odishaEyebrow"],
+                                fontSize = 11.5.sp,
+                                color = CharcoalText.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                    GlassSurface(
+                        variant = GlassVariant.Subtle,
+                        shape = RoundedCornerShape(16.dp),
+                        enableFrostLayer = true,
+                        contentPadding = PaddingValues(14.dp),
+                        onClick = onOpenAiAssistant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_nesti_card")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = strings["nav.ai"],
+                                fontFamily = PlayfairDisplay,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = DeepForest
+                            )
+                            Text(
+                                text = strings["chat.open"],
+                                fontSize = 11.5.sp,
+                                color = CharcoalText.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 11. Glassmorphic Trust Bar matching the web app
+        item {
+            GlassSurface(
+                variant = GlassVariant.Light,
+                shape = RoundedCornerShape(18.dp),
+                elevation = 4.dp,
+                enableFrostLayer = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -641,20 +848,20 @@ fun HomeScreen(
                 ) {
                     TrustBadgeItem(
                         icon = Icons.Filled.Agriculture,
-                        title = "Our Farmers",
-                        subtitle = "Odisha origin",
+                        title = strings["nav.farmers"],
+                        subtitle = strings["home.odishaEyebrow"],
                         modifier = Modifier.weight(1f)
                     )
                     TrustBadgeItem(
                         icon = Icons.Filled.VerifiedUser,
-                        title = "100% Pure",
-                        subtitle = "& Genuine",
+                        title = strings["common.pureGenuine"],
+                        subtitle = strings["common.madeInIndia"],
                         modifier = Modifier.weight(1f)
                     )
                     TrustBadgeItem(
                         icon = Icons.Filled.LocalShipping,
-                        title = "Free Shipping",
-                        subtitle = "Over ₹499",
+                        title = strings["util.freeShipping"],
+                        subtitle = strings["home.trustShipping"],
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -694,8 +901,9 @@ private fun HomeCategoryTile(
             )
         }
         Spacer(Modifier.height(7.dp))
+        val strings = LocalAppStrings.current
         Text(
-            text = category.shortName,
+            text = strings.categoryTitle(category.slug, category.shortName),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = CharcoalText,

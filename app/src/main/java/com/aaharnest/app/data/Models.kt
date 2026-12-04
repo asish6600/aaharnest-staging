@@ -243,6 +243,23 @@ data class CoinEntry(
 )
 
 @Serializable
+data class NotificationPreferences(
+    val masterEnabled: Boolean = true,
+    val offersEnabled: Boolean = true,
+    val ordersEnabled: Boolean = true,
+    val newProductsEnabled: Boolean = true,
+    val permissionPrompted: Boolean = false
+)
+
+sealed interface DeepLinkDestination {
+    data class Product(val slug: String) : DeepLinkDestination
+    data object Deals : DeepLinkDestination
+    data object OurStory : DeepLinkDestination
+    data object FarmerStories : DeepLinkDestination
+    data object NestiAssistant : DeepLinkDestination
+}
+
+@Serializable
 data class PersistedStoreState(
     val cart: List<CartItem> = emptyList(),
     val wishlistSlugs: List<String> = emptyList(),
@@ -273,7 +290,12 @@ data class PersistedStoreState(
             dateLabel = "Welcome Bonus",
             delta = 50
         )
-    )
+    ),
+    val languageCode: String = "en",
+    val languageSelectedOnLaunch: Boolean = false,
+    val notificationPreferences: NotificationPreferences = NotificationPreferences(),
+    val fcmToken: String = "",
+    val fcmTokenRegistered: Boolean = false
 )
 
 fun formatInr(amount: Int): String {

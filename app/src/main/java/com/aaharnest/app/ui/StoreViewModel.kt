@@ -7,6 +7,7 @@ import com.aaharnest.app.data.Address
 import com.aaharnest.app.data.BoxDiscountEngine
 import com.aaharnest.app.data.BoxDiscountSummary
 import com.aaharnest.app.data.CatalogData
+import com.aaharnest.app.data.NotificationPreferences
 import com.aaharnest.app.data.Order
 import com.aaharnest.app.data.PackVariant
 import com.aaharnest.app.data.PaymentMethod
@@ -15,16 +16,65 @@ import com.aaharnest.app.data.Product
 import com.aaharnest.app.data.StoreRepository
 import com.aaharnest.app.data.UserProfile
 import com.aaharnest.app.data.remote.ApiAuthCheckResponse
+import com.aaharnest.app.data.remote.ApiChatOrderSummaryDto
+import com.aaharnest.app.data.remote.ApiChatRecommendedProductDto
+import com.aaharnest.app.data.remote.ApiChatRecommendedRecipeDto
+import com.aaharnest.app.data.remote.ApiChatTicketDto
+import com.aaharnest.app.data.remote.ApiFarmerDto
+import com.aaharnest.app.localization.AppLanguage
+import com.aaharnest.app.localization.NestiTranslations
+import com.aaharnest.app.notifications.AaharNestPushManager
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class NestiChatMessage(
+    val id: String,
+    val role: String,
+    val text: String,
+    val at: String = "",
+    val ticketNumber: String? = null,
+    val orders: List<ApiChatOrderSummaryDto> = emptyList(),
+    val recommendedProducts: List<ApiChatRecommendedProductDto> = emptyList(),
+    val recommendedRecipes: List<ApiChatRecommendedRecipeDto> = emptyList()
+)
+
+data class NestiChatUiState(
+    val chatId: String? = null,
+    val chatLang: String = AppLanguage.ENGLISH.code,
+    val messages: List<NestiChatMessage> = emptyList(),
+    val suggestions: List<String> = emptyList(),
+    val isStarting: Boolean = false,
+    val isSending: Boolean = false,
+    val error: String? = null,
+    val lastFailedText: String? = null,
+    val lastTicket: ApiChatTicketDto? = null
+)
+
+data class FarmersUiState(
+    val isLoading: Boolean = false,
+    val farmers: List<ApiFarmerDto> = emptyList(),
+    val loadedFromBackend: Boolean = false,
+    val error: String? = null
+)
 
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = StoreRepository(application.applicationContext)
     val state: StateFlow<PersistedStoreState> = repository.state
+
+    private val _nestiState = MutableStateFlow(
+        NestiChatUiState(chatLang = repository.state.value.languageCode)
+    )
+    val nestiState: StateFlow<NestiChatUiState> = _nestiState.asStateFlow()
+
+    private val _farmersState = MutableStateFlow(FarmersUiState())
+    val farmersState: StateFlow<FarmersUiState> = _farmersState.asStateFlow()
 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
@@ -263,4 +313,205 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shippingFee(netSubtotal: Int): Int =
         if (netSubtotal >= CatalogData.FREE_SHIPPING_THRESHOLD || netSubtotal == 0) 0 else CatalogData.STANDARD_SHIPPING_FEE
+
+    fun setLanguage(code: String, markSelectedOnLaunch: Boolean = true) {
+        val norm = AppLanguage.normalizeCode(code)
+        repository.setLanguage(norm, markSelectedOnLaunch)
+        if (_nestiState.value.chatId == null) {
+            _nestiState.update { it.copy(chatLang = norm) }
+        }
+        viewModelScope.launch {
+            if (state.value.fcmToken.isNotBlank() && AaharNestPushManager.isFirebaseConfigured(getApplication())) {
+                repository.syncFcmTokenWithBackend()
+            }
+        }
+    }
+
+    fun markLanguageOnboardingDone() {
+        repository.markLanguageOnboardingDone()
+    }
+
+    fun updateNotificationPreferences(updated: NotificationPreferences) {
+        repository.updateNotificationPreferences(updated)
+        viewModelScope.launch {
+            if (state.value.fcmToken.isNotBlank() && AaharNestPushManager.isFirebaseConfigured(getApplication())) {
+                repository.syncFcmTokenWithBackend()
+            }
+        }
+    }
+
+    fun refreshAndRegisterFcmToken() {
+        AaharNestPushManager.fetchCurrentToken(getApplication()) { token ->
+            if (!token.isNullOrBlank()) {
+                repository.updateFcmToken(token)
+                viewModelScope.launch {
+                    repository.syncFcmTokenWithBackend(token)
+                }
+            }
+        }
+    }
+
+    fun setNestiLanguage(langCode: String) {
+        val norm = AppLanguage.normalizeCode(langCode)
+        _nestiState.update {
+            it.copy(
+                chatLang = norm,
+                suggestions = NestiTranslations.suggestionsByLang[norm]
+                    ?: NestiTranslations.suggestionsByLang["en"].orEmpty()
+            )
+        }
+    }
+
+    fun startNestiChat(name: String, email: String, phone: String, consent: Boolean) {
+        if (!consent) {
+            _nestiState.update { it.copy(error = "Please accept consent to start a support chat.") }
+            return
+        }
+        val targetLang = _nestiState.value.chatLang
+        _nestiState.update { it.copy(isStarting = true, error = null) }
+        viewModelScope.launch {
+            val result = repository.startSupportChat(
+                name = name,
+                email = email,
+                phone = phone,
+                lang = targetLang,
+                consent = consent
+            )
+            result.fold(
+                onSuccess = { started ->
+                    val msgs = started.messages.mapIndexed { idx, dto ->
+                        NestiChatMessage(
+                            id = "start_${idx}_${dto.at}",
+                            role = dto.role,
+                            text = dto.text,
+                            at = dto.at,
+                            ticketNumber = dto.ticketNumber,
+                            recommendedProducts = dto.recommendedProducts,
+                            recommendedRecipes = dto.recommendedRecipes
+                        )
+                    }
+                    _nestiState.update {
+                        it.copy(
+                            chatId = started.chatId,
+                            chatLang = AppLanguage.normalizeCode(started.lang),
+                            messages = msgs,
+                            suggestions = started.suggestions.ifEmpty {
+                                NestiTranslations.suggestionsByLang[started.lang].orEmpty()
+                            },
+                            isStarting = false,
+                            error = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _nestiState.update {
+                        it.copy(
+                            isStarting = false,
+                            error = err.message ?: "Unable to connect to Nesti assistant."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun sendNestiMessage(rawText: String) {
+        val cleaned = rawText.trim()
+        val current = _nestiState.value
+        val activeChatId = current.chatId ?: return
+        if (cleaned.isEmpty() || current.isSending) return
+
+        val optimisticMsg = NestiChatMessage(
+            id = "user_${System.nanoTime()}",
+            role = "user",
+            text = cleaned
+        )
+        _nestiState.update {
+            it.copy(
+                messages = it.messages + optimisticMsg,
+                suggestions = emptyList(),
+                isSending = true,
+                error = null,
+                lastFailedText = null
+            )
+        }
+
+        viewModelScope.launch {
+            val result = repository.sendSupportChatMessage(
+                chatId = activeChatId,
+                text = cleaned,
+                lang = current.chatLang
+            )
+            result.fold(
+                onSuccess = { resp ->
+                    val botMsg = NestiChatMessage(
+                        id = "bot_${System.nanoTime()}",
+                        role = "assistant",
+                        text = resp.reply,
+                        ticketNumber = resp.ticket?.ticketNumber,
+                        orders = resp.orders,
+                        recommendedProducts = resp.recommendedProducts,
+                        recommendedRecipes = resp.recommendedRecipes
+                    )
+                    _nestiState.update {
+                        it.copy(
+                            chatLang = AppLanguage.normalizeCode(resp.lang),
+                            messages = it.messages + botMsg,
+                            isSending = false,
+                            error = null,
+                            lastFailedText = null,
+                            lastTicket = resp.ticket ?: it.lastTicket
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _nestiState.update {
+                        it.copy(
+                            isSending = false,
+                            error = err.message ?: "Message delivery failed. Please retry.",
+                            lastFailedText = cleaned
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun retryLastNestiMessage() {
+        val pending = _nestiState.value.lastFailedText ?: return
+        _nestiState.update { it.copy(error = null, lastFailedText = null) }
+        sendNestiMessage(pending)
+    }
+
+    fun resetNestiChat() {
+        val currentLang = state.value.languageCode
+        _nestiState.value = NestiChatUiState(chatLang = currentLang)
+    }
+
+    fun loadFarmers(forceRefresh: Boolean = false) {
+        val current = _farmersState.value
+        if (current.isLoading || (current.loadedFromBackend && !forceRefresh)) return
+        _farmersState.update { it.copy(isLoading = true, error = null) }
+        viewModelScope.launch {
+            val result = repository.fetchFarmers()
+            result.fold(
+                onSuccess = { list ->
+                    _farmersState.value = FarmersUiState(
+                        isLoading = false,
+                        farmers = list,
+                        loadedFromBackend = true,
+                        error = null
+                    )
+                },
+                onFailure = { err ->
+                    _farmersState.value = FarmersUiState(
+                        isLoading = false,
+                        farmers = emptyList(),
+                        loadedFromBackend = false,
+                        error = err.message ?: "Unable to load farmer stories right now."
+                    )
+                }
+            )
+        }
+    }
 }
