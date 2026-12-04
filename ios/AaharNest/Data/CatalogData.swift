@@ -34,21 +34,21 @@ enum CatalogData {
     private static func mobileAsset(_ name: String) -> String { "m/\(name)" }
 
     static let categories: [ProductCategory] = [
-        ProductCategory(slug: "organic-millets-grains", name: "Organic Millets & Grains", tagline: "Ragi, foxtail, kodo, bajra, jowar and heritage rices.", assetSubpath: mobileAsset("cc_millets-400.webp"), shortName: "Millets & Grains"),
-        ProductCategory(slug: "organic-pulses-dals", name: "Organic Pulses & Dals", tagline: "Everyday dals, whole beans and chickpeas.", assetSubpath: mobileAsset("cc_dals-400.webp"), shortName: "Pulses & Dals"),
-        ProductCategory(slug: "organic-super-seeds", name: "Organic Super Seeds", tagline: "Chia, flax, pumpkin, sunflower and more.", assetSubpath: mobileAsset("cc_seeds-400.webp"), shortName: "Super Seeds"),
-        ProductCategory(slug: "organic-spices", name: "Organic Spices", tagline: "Whole and ground single-origin spices.", assetSubpath: mobileAsset("cc_spices-400.webp"), shortName: "Spices"),
-        ProductCategory(slug: "cold-pressed-oils", name: "Organic Cold-Pressed Oils", tagline: "Wood-pressed cooking oils in glass.", assetSubpath: mobileAsset("cc_oils-400.webp"), shortName: "Cold-Pressed Oils"),
-        ProductCategory(slug: "natural-sweeteners", name: "Natural Sweeteners", tagline: "Jaggery, coconut sugar and date sugar.", assetSubpath: mobileAsset("cc_sweeteners-400.webp"), shortName: "Sweeteners"),
-        ProductCategory(slug: "organic-tea", name: "Organic Tea", tagline: "Loose-leaf and herbal teas.", assetSubpath: mobileAsset("cc_tea-400.webp"), shortName: "Tea"),
-        ProductCategory(slug: "organic-nuts", name: "Organic Nuts", tagline: "Almonds, walnuts, cashews and peanuts.", assetSubpath: mobileAsset("cc_nuts-400.webp"), shortName: "Nuts"),
-        ProductCategory(slug: "organic-flours", name: "Organic Flours", tagline: "Stone-ground millet and pulse flours.", assetSubpath: mobileAsset("cc_flours-400.webp"), shortName: "Flours"),
-        ProductCategory(slug: "organic-breakfast", name: "Organic Breakfast", tagline: "Oats, dalia, porridge mixes, poha and sattu.", assetSubpath: mobileAsset("cc_breakfast-400.webp"), shortName: "Breakfast"),
-        ProductCategory(slug: "healthy-snacks", name: "Healthy Organic Snacks", tagline: "Millet cookies, makhana, roasted chana and seed mixes.", assetSubpath: mobileAsset("cc_snacks-400.webp"), shortName: "Snacks"),
-        ProductCategory(slug: "coconut-products", name: "Organic Coconut Products", tagline: "Desiccated coconut, coconut flour and chips.", assetSubpath: mobileAsset("cc_coconut-400.webp"), shortName: "Coconut"),
-        ProductCategory(slug: "masala-blends", name: "Organic Masala Blends", tagline: "Small-batch garam masala, sambar and chaat masalas.", assetSubpath: mobileAsset("cc_masala-400.webp"), shortName: "Masala Blends"),
-        ProductCategory(slug: "wellness-foods", name: "Organic Wellness Foods", tagline: "Moringa, amla, wheatgrass and ashwagandha powders.", assetSubpath: mobileAsset("cc_wellness-400.webp"), shortName: "Wellness"),
-        ProductCategory(slug: "combos", name: "Combo Boxes", tagline: "Curated bundles that save more than buying separately.", assetSubpath: mobileAsset("cc_combos-400.webp"), shortName: "Combo Boxes")
+        ProductCategory(slug: "organic-millets-grains", name: "Organic Millets & Grains", shortName: "Millets & Grains", tagline: "Ragi, foxtail, kodo, bajra, jowar and heritage rices.", assetSubpath: mobileAsset("cc_millets-400.webp")),
+        ProductCategory(slug: "organic-pulses-dals", name: "Organic Pulses & Dals", shortName: "Pulses & Dals", tagline: "Everyday dals, whole beans and chickpeas.", assetSubpath: mobileAsset("cc_dals-400.webp")),
+        ProductCategory(slug: "organic-super-seeds", name: "Organic Super Seeds", shortName: "Super Seeds", tagline: "Chia, flax, pumpkin, sunflower and more.", assetSubpath: mobileAsset("cc_seeds-400.webp")),
+        ProductCategory(slug: "organic-spices", name: "Organic Spices", shortName: "Spices", tagline: "Whole and ground single-origin spices.", assetSubpath: mobileAsset("cc_spices-400.webp")),
+        ProductCategory(slug: "cold-pressed-oils", name: "Organic Cold-Pressed Oils", shortName: "Cold-Pressed Oils", tagline: "Wood-pressed cooking oils in glass.", assetSubpath: mobileAsset("cc_oils-400.webp")),
+        ProductCategory(slug: "natural-sweeteners", name: "Natural Sweeteners", shortName: "Sweeteners", tagline: "Jaggery, coconut sugar and date sugar.", assetSubpath: mobileAsset("cc_sweeteners-400.webp")),
+        ProductCategory(slug: "organic-tea", name: "Organic Tea", shortName: "Tea", tagline: "Loose-leaf and herbal teas.", assetSubpath: mobileAsset("cc_tea-400.webp")),
+        ProductCategory(slug: "organic-nuts", name: "Organic Nuts", shortName: "Nuts", tagline: "Almonds, walnuts, cashews and peanuts.", assetSubpath: mobileAsset("cc_nuts-400.webp")),
+        ProductCategory(slug: "organic-flours", name: "Organic Flours", shortName: "Flours", tagline: "Stone-ground millet and pulse flours.", assetSubpath: mobileAsset("cc_flours-400.webp")),
+        ProductCategory(slug: "organic-breakfast", name: "Organic Breakfast", shortName: "Breakfast", tagline: "Oats, dalia, porridge mixes, poha and sattu.", assetSubpath: mobileAsset("cc_breakfast-400.webp")),
+        ProductCategory(slug: "healthy-snacks", name: "Healthy Organic Snacks", shortName: "Snacks", tagline: "Millet cookies, makhana, roasted chana and seed mixes.", assetSubpath: mobileAsset("cc_snacks-400.webp")),
+        ProductCategory(slug: "coconut-products", name: "Organic Coconut Products", shortName: "Coconut", tagline: "Desiccated coconut, coconut flour and chips.", assetSubpath: mobileAsset("cc_coconut-400.webp")),
+        ProductCategory(slug: "masala-blends", name: "Organic Masala Blends", shortName: "Masala Blends", tagline: "Small-batch garam masala, sambar and chaat masalas.", assetSubpath: mobileAsset("cc_masala-400.webp")),
+        ProductCategory(slug: "wellness-foods", name: "Organic Wellness Foods", shortName: "Wellness", tagline: "Moringa, amla, wheatgrass and ashwagandha powders.", assetSubpath: mobileAsset("cc_wellness-400.webp")),
+        ProductCategory(slug: "combos", name: "Combo Boxes", shortName: "Combo Boxes", tagline: "Curated bundles that save more than buying separately.", assetSubpath: mobileAsset("cc_combos-400.webp"))
     ]
 
     private static let odiaNames: [String: String] = [
@@ -211,7 +211,7 @@ enum CatalogData {
                 storage: "Store in an airtight container in a cool, dry place.",
                 shelfLife: shelf,
                 countryOfOrigin: "India",
-                originRegion: region,
+                originRegion: region ?? "Odisha",
                 dietary: dietary,
                 nutrition: nutrition,
                 variants: allVariants,
@@ -452,7 +452,7 @@ enum CatalogData {
         var result = prioritySlugs.compactMap { bySlug[$0] }
         let pickedSlugs = Set(result.map { $0.slug })
         let extra = allProducts.filter {
-            !$0.isCombo && ($0.originRegion?.localizedCaseInsensitiveContains("Odisha") == true) && !pickedSlugs.contains($0.slug)
+            !$0.isCombo && $0.originRegion.localizedCaseInsensitiveContains("Odisha") && !pickedSlugs.contains($0.slug)
         }
         result.append(contentsOf: extra)
         return Array(result.prefix(8))
@@ -494,7 +494,7 @@ enum CatalogData {
                 product.name.lowercased().contains(q) ||
                 product.odiaName.lowercased().contains(q) ||
                 product.ingredients.lowercased().contains(q) ||
-                (product.originRegion?.lowercased().contains(q) ?? false) ||
+                product.originRegion.lowercased().contains(q) ||
                 product.subcategory.lowercased().contains(q) ||
                 product.searchKeywords.contains(q)
             return matchesCategory && matchesDiet && matchesPrice && matchesDiscount &&
