@@ -95,7 +95,12 @@ jobs:
       - name: Report build error summary
         if: failure()
         run: |
-          echo "::error title=Android Debug Build Failed::./gradlew assembleDebug failed. Review the step output or download AaharNest-Build-Logs."
+          if [ -f build-logs/gradle-assembleDebug.log ]; then
+            grep -E "^e: |^FAILURE:|What went wrong:|Could not |Exception:|Execution failed for task" build-logs/gradle-assembleDebug.log | head -n 30 | while IFS= read -r line; do
+              echo "::error title=Gradle Error::$line"
+            done
+          fi
+          echo "::error title=Android Debug Build Failed::./gradlew testDebugUnitTest assembleDebug failed. Review the step output or download AaharNest-Build-Logs."
           {
             echo "### AaharNest Android Debug Build Failed"
             echo "Download the \`AaharNest-Build-Logs\` artifact for the full Gradle log and reports."
